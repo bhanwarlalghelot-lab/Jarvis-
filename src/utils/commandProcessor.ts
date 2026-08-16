@@ -1,0 +1,537 @@
+// J.A.R.V.I.S. V3 Multi-lingual Command Execution Engine
+// Parses natural language voice & text instructions in Hindi (हिन्दी), Hinglish, and English,
+// executes safe web/browser actions, and handles unsupported native OS hardware actions gracefully.
+
+import { CommandAction } from '../types';
+
+export interface CommandResult {
+  isCommand: boolean;
+  handledLocally: boolean;
+  replyText: string;
+  commandAction?: CommandAction;
+  triggerAppAction?: 'clearChat' | 'openDiagnostics' | 'openSettings' | 'stopVoice' | 'toggleSearch' | 'none';
+  forceSearchGrounding?: boolean;
+  searchQuery?: string;
+}
+
+// Normalize text for fuzzy intent detection
+function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[?,.!:;"'।]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+export function processJarvisCommand(input: string): CommandResult {
+  const norm = normalize(input);
+  const rawTrimmed = input.trim();
+
+  // 1. STOP SPEAKING / CHUP HO JAO / MUTE
+  if (
+    /^(stop speaking|shut up|be quiet|stop voice|mute|silence|stop audio|chup ho jao|bolna band karo|chup raho|awaz band karo|shant ho jao|band karo bolna|chup|ruko|stop)$/i.test(
+      norm
+    ) ||
+    /^(जार्विस चुप|चुप हो जाओ|बोलना बंद करो|आवाज बंद करो|शांत हो जाओ|रुक जाओ|चुप)$/i.test(norm)
+  ) {
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Voice transmission silenced, sir.',
+      commandAction: {
+        type: 'voice_stop',
+        label: 'STOP VOICE TRANSMISSION',
+        status: 'executed',
+        actionDetails: 'Voice synthesis halted immediately.',
+      },
+      triggerAppAction: 'stopVoice',
+    };
+  }
+
+  // 2. TIME / WAQT / SAMAY / DATE
+  if (
+    /^(what time is it|tell me the time|current time|what is the time|time please|time kya hai|time batao|kya time ho raha hai|kitna baje hai|samay kya hua hai|samay batao|waqt batao|kya time hai)$/i.test(
+      norm
+    ) ||
+    /^(समय बताओ|टाइम बताओ|कितना बजा है|क्या समय हुआ है|टाइम क्या है)$/i.test(norm)
+  ) {
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    const isHindi = /(samay|waqt|batao|kitna|समय|टाइम)/i.test(norm);
+
+    const reply = isHindi
+      ? `सर, अभी का समय ${timeStr} है (${dateStr})। सभी सिस्टम सामान्य रूप से चल रहे हैं।`
+      : `The current time is ${timeStr} on ${dateStr}, sir. All systems synchronized.`;
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'get_time',
+        label: 'SYSTEM CLOCK SYNC',
+        status: 'executed',
+        actionDetails: `${timeStr} • ${dateStr}`,
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (
+    /^(today's date|what is today's date|what date is it|what day is today|aaj kaun si date hai|aaj kaun si tarikh hai|aaj ki tarikh|aaj kaun sa din hai|tarikh batao|date batao)$/i.test(
+      norm
+    ) ||
+    /^(आज की तारीख क्या है|तारीख बताओ|आज कौन सा दिन है|आज क्या तारीख है)$/i.test(norm)
+  ) {
+    const now = new Date();
+    const dateStr = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    const isHindi = /(tarikh|aaj|din|तारीख|दिन)/i.test(norm);
+
+    const reply = isHindi
+      ? `सर, आज ${dateStr} है।`
+      : `Today is ${dateStr}, sir.`;
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'get_date',
+        label: 'CALENDAR SYNC',
+        status: 'executed',
+        actionDetails: dateStr,
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 3. WEATHER / MAUSAM
+  if (
+    /^(weather batao|aaj ka mausam|mausam kaisa hai|mausam ki jankari|aaj barish hogi kya|what is the weather|what's the weather|current weather|tell me the weather|weather report|how is the weather|weather report batao)$/i.test(
+      norm
+    ) ||
+    /^(मौसम बताओ|आज का मौसम|मौसम कैसा है|मौसम की जानकारी|आज बारिश होगी क्या)$/i.test(norm)
+  ) {
+    const weatherUrl = 'https://www.google.com/search?q=weather+today';
+    tryOpenUrl(weatherUrl);
+
+    const isHindi = /(mausam|batao|kaisa|barish|मौसम)/i.test(norm);
+    const reply = isHindi
+      ? 'सर, मैं आपके क्षेत्र के मौसम का लाइव टेलीमेट्री डेटा और Google Weather रिपोर्ट खोल रहा हूँ।'
+      : 'Accessing meteorological telemetry, sir. Opening current weather radars for your location.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'open_weather',
+        label: 'OPEN WEATHER RADAR',
+        status: 'executed',
+        url: weatherUrl,
+        actionDetails: 'Opened Google Weather telemetry link.',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 4. GOOGLE SEARCH & LIVE WEB TELEMETRY ("Google par search karo...", "Search on Google...", "Google pe <query> search karo...")
+  // Case A: Exact phrase without specific query (e.g. "Google par search karo", "Search on google", "गूगल पर सर्च करो")
+  if (
+    /^(google (?:par|pe|me|per|mein) search karo|google search karo|search on google|search google|search karo google par|गूगल पर सर्च करो|गूगल पे सर्च करो|गूगल सर्च करो)$/i.test(
+      norm
+    )
+  ) {
+    const isHindi = /(karo|par|pe|गूगल)/i.test(norm);
+    const reply = isHindi
+      ? 'सर, आप क्या सर्च करना चाहते हैं? कृपया अपना विषय या प्रश्न बताएं।'
+      : 'Sir, what would you like me to search for? Please state your query.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'google_search',
+        label: 'WEB SEARCH READY',
+        status: 'info',
+        actionDetails: 'Awaiting query from user for live web grounding.',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // Case B: "Google par <query> search karo" or "Google pe <query> search karo"
+  const middleQueryMatch =
+    norm.match(/^google (?:par|pe|me|per|mein) (.+) (?:search karo|search kijiye|dhoondo|khojo)$/i) ||
+    input.match(/^गूगल (?:पर|पे) (.+) (?:सर्च करो|खोजो)$/i);
+
+  // Case C: "Google par search karo <query>", "Search on Google <query>", "Search for <query>", "Search karo <query>"
+  const prefixQueryMatch =
+    norm.match(/^(?:google (?:par|pe|me|per|mein) search (?:karo|kijiye|kar do)|google search (?:karo|kijiye)?|search (?:on )?google (?:for )?|search karo google par|search for|search karo|dhoondo|khojo)\s*(.+)/i) ||
+    input.match(/^(?:गूगल पर सर्च करो|गूगल पे सर्च करो|गूगल सर्च करो|सर्च करो|ढूंढो|खोजो)\s*(.+)/i);
+
+  const matchedQuery = (middleQueryMatch && middleQueryMatch[1]) || (prefixQueryMatch && prefixQueryMatch[1]);
+
+  if (matchedQuery) {
+    const query = matchedQuery.trim();
+    if (query) {
+      // Do NOT open Google or Chrome! Pass query directly to Gemini with search grounding
+      return {
+        isCommand: false,
+        handledLocally: false,
+        replyText: '',
+        forceSearchGrounding: true,
+        searchQuery: query,
+        triggerAppAction: 'none',
+      };
+    }
+  }
+
+  // 5. OPEN GOOGLE ("Google kholo", "Open Google")
+  if (
+    /^(google kholo|open google|google open karo|google chalao|google site kholo|start google)$/i.test(norm) ||
+    /^(गूगल खोलो|गूगल ओपन करो|गूगल चलाओ)$/i.test(norm)
+  ) {
+    const url = 'https://www.google.com';
+    tryOpenUrl(url);
+
+    const isHindi = /(kholo|chalao|खोलो)/i.test(norm);
+    const reply = isHindi ? 'सर, Google होमपेज खोला जा रहा है।' : 'Opening Google portal, sir.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN GOOGLE',
+        status: 'executed',
+        url,
+        actionDetails: 'Navigated to google.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 6. YOUTUBE ACTIONS ("YouTube kholo", "YouTube par search karo...", "YouTube par gaana chalao...")
+  let youtubeQuery = '';
+  
+  // A) Prefix search (e.g. "open youtube and search comedy video")
+  const ytSearchPrefix = norm.match(/(?:open youtube and search(?: for)?|search youtube for|search on youtube|youtube (?:par|pe|me|mein|per)(?:\s+jakar)? search(?: karo)?)\s+(.+)/i) ||
+                         input.match(/(?:यूट्यूब (?:पर|पे)(?:\s+जाकर)? (?:सर्च करो|खोजो))\s*(.+)/i);
+  
+  if (ytSearchPrefix && ytSearchPrefix[1]) {
+    youtubeQuery = ytSearchPrefix[1];
+  } else {
+    // B) Suffix play (e.g. "YouTube per Ek badhiya Sa gana chala do")
+    const ytSuffix = norm.match(/(?:youtube (?:par|pe|per|me|mein)\s*)*(.*?)\s*(?:ko )?(?:gaana chala do|gana chala do|gaana chalao|gana chalao|video chalao|play karo|chalao|bajao|lagao)(?:\s+youtube par)?$/i) ||
+                     input.match(/(?:यूट्यूब (?:पर|पे)\s*)*(.*?)\s*(?:गाना चला दो|गाना चलाओ|वीडियो चलाओ)$/i);
+    
+    if (ytSuffix && ytSuffix[1]) {
+      // Remove any lingering "youtube per " from the captured group
+      youtubeQuery = ytSuffix[1].replace(/youtube (?:par|pe|per|me|mein)\s*/ig, '').trim();
+    } else {
+      // C) Prefix play (e.g. "play diljit dosanjh songs")
+      const ytPlayPrefix = norm.match(/(?:play(?: on youtube)?|youtube (?:par|pe|me|mein|per)(?:\s+jakar)?(?: play)?|gaana bajao|gaana chalao|gana chalao)\s+(.+)/i) ||
+                           input.match(/(?:गाना चलाओ)\s*(.+)/i);
+      if (ytPlayPrefix && ytPlayPrefix[1]) {
+        youtubeQuery = ytPlayPrefix[1];
+      }
+    }
+  }
+
+  if (youtubeQuery) {
+    const query = youtubeQuery.trim();
+    // Ignore generic command if it matches "youtube kholo" exactly
+    if (!/^(youtube kholo|open youtube|youtube open karo|youtube chalao|start youtube|launch youtube)$/i.test(query)) {
+      const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+      tryOpenUrl(ytSearchUrl);
+
+      const isHindi = /(karo|chalao|bajao|do|यूट्यूब|गाना)/i.test(norm);
+      const reply = isHindi
+        ? `सर, YouTube पर "${query}" को खोजा जा रहा है।`
+        : `Streaming YouTube frequency for "${query}", sir.`;
+
+      return {
+        isCommand: true,
+        handledLocally: true,
+        replyText: reply,
+        commandAction: {
+          type: 'youtube_search',
+          label: `YOUTUBE: "${query.slice(0, 25)}${query.length > 25 ? '...' : ''}"`,
+          status: 'executed',
+          url: ytSearchUrl,
+          actionDetails: `YouTube search executed for "${query}"`,
+        },
+        triggerAppAction: 'none',
+      };
+    }
+  }
+
+  if (
+    /^(youtube kholo|open youtube|youtube open karo|youtube chalao|start youtube|launch youtube)$/i.test(norm) ||
+    /^(यूट्यूब खोलो|यूट्यूब ओपन करो|यूट्यूब चलाओ)$/i.test(norm)
+  ) {
+    const url = 'https://www.youtube.com';
+    tryOpenUrl(url);
+
+    const isHindi = /(kholo|chalao|खोलो)/i.test(norm);
+    const reply = isHindi ? 'सर, YouTube स्ट्रीम प्रोटोकॉल खोला जा रहा है।' : 'Engaging YouTube datalink, sir.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN YOUTUBE',
+        status: 'executed',
+        url,
+        actionDetails: 'Navigated to youtube.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 7. GOOGLE MAPS / LOCATION / NAVIGATION ("Maps kholo", "Location dikhao")
+  const mapsSearchMatch =
+    norm.match(/(?:maps (?:par|pe|me) (?:dhoondo|dekho)|navigate to|directions to|rasta dikhao|route to)\s*(.+)/i) ||
+    input.match(/(?:मैप्स पर रास्ता दिखाओ|दिशा दिखाओ|रास्ता दिखाओ)\s*(.+)/i);
+
+  if (mapsSearchMatch && mapsSearchMatch[1]) {
+    const place = mapsSearchMatch[1].trim();
+    const mapUrl = `https://www.google.com/maps/search/${encodeURIComponent(place)}`;
+    tryOpenUrl(mapUrl);
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: `Opening Google Maps telemetry for "${place}", sir.`,
+      commandAction: {
+        type: 'open_maps',
+        label: `MAPS: "${place.slice(0, 25)}"`,
+        status: 'executed',
+        url: mapUrl,
+        actionDetails: `Mapping route and location for "${place}"`,
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (
+    /^(maps kholo|open maps|google maps kholo|maps open karo|open google maps|location dikhao|kahan hoon main|open navigation)$/i.test(
+      norm
+    ) ||
+    /^(मैप्स खोलो|गूगल मैप्स खोलो|लोकेशन दिखाओ|नक्शा खोलो)$/i.test(norm)
+  ) {
+    const url = 'https://www.google.com/maps';
+    tryOpenUrl(url);
+
+    const isHindi = /(kholo|dikhao|खोलो)/i.test(norm);
+    const reply = isHindi ? 'सर, Google Maps उपग्रह नेविगेशन खोला जा रहा है।' : 'Initializing Google Maps satellite grid, sir.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN GOOGLE MAPS',
+        status: 'executed',
+        url,
+        actionDetails: 'Navigated to google.com/maps',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 8. WIKIPEDIA ("Wikipedia kholo", "Wikipedia par search karo...")
+  const wikiMatch =
+    norm.match(/(?:wikipedia (?:par|pe) search karo|search wikipedia for)\s*(.+)/i) ||
+    norm.match(/^(?:wikipedia kholo|open wikipedia|wikipedia open karo)$/i);
+
+  if (wikiMatch) {
+    const query = wikiMatch[1]?.trim();
+    const wikiUrl = query
+      ? `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(query)}`
+      : 'https://www.wikipedia.org';
+    tryOpenUrl(wikiUrl);
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: query
+        ? `Accessing Wikipedia knowledge archives for "${query}", sir.`
+        : 'Accessing Wikipedia global knowledge banks, sir.',
+      commandAction: {
+        type: 'open_url',
+        label: query ? `WIKI: "${query.slice(0, 25)}"` : 'OPEN WIKIPEDIA',
+        status: 'executed',
+        url: wikiUrl,
+        actionDetails: 'Opened Wikipedia archive link.',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 9. GITHUB / TWITTER / NEWS
+  if (/^(github kholo|open github|github open karo)$/i.test(norm)) {
+    const url = 'https://github.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Accessing GitHub repositories, sir.',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN GITHUB',
+        status: 'executed',
+        url,
+        actionDetails: 'Navigated to github.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(twitter kholo|open twitter|open x|x kholo|x open karo)$/i.test(norm)) {
+    const url = 'https://x.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Opening X (Twitter) real-time feed, sir.',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN X (TWITTER)',
+        status: 'executed',
+        url,
+        actionDetails: 'Navigated to x.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(news kholo|open news|aaj ki khabar|google news kholo|latest news dikhao)$/i.test(norm)) {
+    const url = 'https://news.google.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Connecting to global news broadcasts, sir.',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN GOOGLE NEWS',
+        status: 'executed',
+        url,
+        actionDetails: 'Navigated to news.google.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // 10. IN-APP ACTIONS: Clear Chat, Diagnostics, Settings
+  if (
+    /^(clear chat|chat saaf karo|clear screen|purge memory|reset chat|delete chat|chat clear karo|screen saaf karo)$/i.test(
+      norm
+    ) ||
+    /^(चैट साफ करो|स्क्रीन साफ करो|मेमोरी रीसेट करो)$/i.test(norm)
+  ) {
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Communication logs purged. Memory caches refreshed, sir.',
+      commandAction: {
+        type: 'app_clear',
+        label: 'CLEAR CHAT MEMORY',
+        status: 'executed',
+        actionDetails: 'Purged session message history.',
+      },
+      triggerAppAction: 'clearChat',
+    };
+  }
+
+  if (
+    /^(diagnostics kholo|run diagnostics|open diagnostics|status dikhao|system status|telemetry kholo|telemetry dikhao)$/i.test(
+      norm
+    )
+  ) {
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Engaging real-time telemetry diagnostics HUD, sir. All subsystems operational.',
+      commandAction: {
+        type: 'app_diagnostics',
+        label: 'OPEN DIAGNOSTICS HUD',
+        status: 'executed',
+        actionDetails: 'Toggled system diagnostics drawer.',
+      },
+      triggerAppAction: 'openDiagnostics',
+    };
+  }
+
+  if (/^(settings kholo|open settings|voice settings kholo|settings open karo)$/i.test(norm)) {
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Opening J.A.R.V.I.S. neural configuration and voice synthesizer panel, sir.',
+      commandAction: {
+        type: 'app_settings',
+        label: 'OPEN SETTINGS PANEL',
+        status: 'executed',
+        actionDetails: 'Launched system settings modal.',
+      },
+      triggerAppAction: 'openSettings',
+    };
+  }
+
+  // 11. UNSUPPORTED NATIVE ANDROID SYSTEM HARDWARE ACTIONS
+  // (e.g. Bluetooth, Flashlight/Torch, Native Phone Dialer, SMS, Airplane Mode, OS Settings, Volume hardware)
+  const isHardwareCommand =
+    /(?:bluetooth (?:on|off|chalao|band)|turn (?:on|off) bluetooth|torch (?:jalao|on|off|band)|flashlight (?:on|off|jalao|chalao|band)|turn (?:on|off) flashlight|call (?:karo|lagao|milao)|phone (?:milao|lagao|karo)|make a (?:phone )?call|send (?:a )?(?:sms|text message|whatsapp)|whatsapp (?:message|pe message|bhejo)|airplane mode|flight mode|wifi (?:band|on|off)|phone (?:lock|restart|switch off)|system settings (?:kholo|badlo)|brightness (?:badhao|kam karo)|install app)/i.test(
+      norm
+    ) ||
+    /(?:ब्लूटूथ ऑन|ब्लूटूथ बंद|टॉर्च जलाओ|फ्लैशलाइट ऑन|कॉल करो|फोन मिलाओ|मैसेज भेजो|वाट्सएप मैसेज|वाईफाई बंद|फ़ोन रीस्टार्ट)/i.test(
+      norm
+    );
+
+  if (isHardwareCommand) {
+    const isHindi = /(karo|lagao|jalao|band|milao|bhejo|ब्लूटूथ|टॉर्च|कॉल|मैसेज|फोन)/i.test(norm);
+    const reply = isHindi
+      ? 'माफ़ कीजिए सर, वेब ब्राउज़र सुरक्षा सैंडबॉक्स (Browser Sandbox Permissions) के कारण मैं आपके फ़ोन के हार्डवेयर (जैसे Bluetooth, Flashlight, Phone Calls, या System Settings) को सीधे नियंत्रित नहीं कर सकता। हालांकि, मैं Google Search, YouTube, Maps, Mausam और वेब क्रियाएँ तुरंत निष्पादित कर सकता हूँ।'
+      : 'I apologize, sir. Standard web browser security sandbox policies prevent web applications from directly manipulating native phone hardware (such as Bluetooth, Flashlight/Torch, cellular phone dialing, or OS-level settings). However, I can execute web searches, stream media, pull satellite weather, and navigate online databanks.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'unsupported_hardware',
+        label: 'UNSUPPORTED PHONE HARDWARE ACTION',
+        status: 'unsupported',
+        actionDetails: 'Browser sandbox restrictions prevent direct native Android OS hardware control.',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  // Not a specific local command; route to Gemini with full AI comprehension
+  return {
+    isCommand: false,
+    handledLocally: false,
+    replyText: '',
+    triggerAppAction: 'none',
+  };
+}
+
+// Safely attempts to open URL in new tab / window
+function tryOpenUrl(url: string) {
+  try {
+    if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  } catch (e) {
+    console.warn('[J.A.R.V.I.S. Command Engine] Could not open popup URL directly:', e);
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's J.A.R.V.I.S. voice preferences and session metadata (no PII stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Optional user display label."
+        },
+        "voiceName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Preferred Web Speech synthesis voice name."
+        },
+        "recognitionLang": {
+          "type": "string",
+          "enum": ["en-IN", "hi-IN", "en-US", "en-GB"],
+          "description": "Speech recognition locale."
+        },
+        "pitch": {
+          "type": "number",
+          "description": "Voice synthesizer pitch (0.5 to 2.0)."
+        },
+        "rate": {
+          "type": "number",
+          "description": "Voice synthesizer rate (0.5 to 2.0)."
+        },
+        "volume": {
+          "type": "number",
+          "description": "Voice synthesizer volume (0.0 to 1.0)."
+        },
+        "autoSpeak": {
+          "type": "boolean",
+          "description": "Whether assistant replies are automatically spoken."
+        },
+        "soundEffects": {
+          "type": "boolean",
+          "description": "Whether HUD sound effects are enabled."
+        },
+        "wakeWordEnabled": {
+          "type": "boolean",
+          "description": "Whether wake word mode is enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "recognitionLang",
+        "pitch",
+        "rate",
+        "volume",
+        "autoSpeak",
+        "soundEffects",
+        "wakeWordEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single J.A.R.V.I.S. conversation message owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the message owner."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Message author role."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000,
+          "description": "Message text payload."
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp displayed in UI."
+        },
+        "isVoice": {
+          "type": "boolean",
+          "description": "Whether the message originated from voice recognition."
+        },
+        "modelUsed": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Model identifier used for assistant reply."
+        },
+        "isHighDemand": {
+          "type": "boolean",
+          "description": "Whether a fallback notice applied."
+        },
+        "sources": {
+          "type": "array",
+          "description": "Bounded web search grounding sources (max 10)."
+        },
+        "commandAction": {
+          "type": "object",
+          "description": "Optional structured command action metadata."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp for deterministic ordering."
+        }
+      },
+      "required": ["ownerId", "role", "content", "timestamp", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores each authenticated user's J.A.R.V.I.S. voice settings and root document."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Subcollection storing each user's synced J.A.R.V.I.S. conversation messages."
+    }
+  }
+}

@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'recognitionLang', 'pitch', 'rate', 'volume',
+          'autoSpeak', 'soundEffects', 'wakeWordEnabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'voiceName', 'recognitionLang', 'pitch', 'rate',
+          'volume', 'autoSpeak', 'soundEffects', 'wakeWordEnabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('voiceName' in data) || (data.voiceName is string && data.voiceName.size() <= 160))
+        && data.recognitionLang in ['en-IN', 'hi-IN', 'en-US', 'en-GB']
+        && data.pitch is number && data.pitch >= 0.5 && data.pitch <= 2.0
+        && data.rate is number && data.rate >= 0.5 && data.rate <= 2.0
+        && data.volume is number && data.volume >= 0.0 && data.volume <= 1.0
+        && data.autoSpeak is bool
+        && data.soundEffects is bool
+        && data.wakeWordEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ChatMessage
+    function isValidSourcesList(sources) {
+      return sources is list
+        && sources.size() <= 10
+        && (
+          sources.size() == 0 || (
+            sources[0] is map
+            && sources[0].keys().hasAll(['title', 'uri'])
+            && sources[0].keys().hasOnly(['title', 'uri'])
+            && sources[0].title is string && sources[0].title.size() <= 200
+            && sources[0].uri is string && sources[0].uri.size() <= 500
+          )
+        );
+    }
+
+    function isValidCommandAction(action) {
+      return action is map
+        && action.keys().hasAll(['type', 'label', 'status'])
+        && action.keys().hasOnly(['type', 'label', 'status', 'url', 'actionDetails'])
+        && action.type is string && action.type.size() <= 64
+        && action.label is string && action.label.size() <= 120
+        && action.status in ['executed', 'info', 'unsupported']
+        && (!('url' in action) || (action.url is string && action.url.size() <= 500))
+        && (!('actionDetails' in action) || (action.actionDetails is string && action.actionDetails.size() <= 500));
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['ownerId', 'role', 'content', 'timestamp', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'role', 'content', 'timestamp', 'isVoice',
+          'modelUsed', 'isHighDemand', 'sources', 'commandAction', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 16000
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 64
+        && (!('isVoice' in data) || data.isVoice is bool)
+        && (!('modelUsed' in data) || (data.modelUsed is string && data.modelUsed.size() <= 80))
+        && (!('isHighDemand' in data) || data.isHighDemand is bool)
+        && (!('sources' in data) || isValidSourcesList(data.sources))
+        && (!('commandAction' in data) || isValidCommandAction(data.commandAction))
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: /users/{userId}
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'voiceName', 'recognitionLang', 'pitch', 'rate',
+          'volume', 'autoSpeak', 'soundEffects', 'wakeWordEnabled', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Subcollection: /users/{userId}/messages/{messageId}
+      match /messages/{messageId} {
+        allow get: if isValidId(userId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && isValidChatMessage(incoming())
+          && incoming().ownerId == userId
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if false;
+        allow delete: if isValidId(userId)
+          && isValidId(messageId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { User } from 'firebase/auth';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { Message, VoiceSettings, AssistantState, MeetSpace } from './types';
 import { ArcReactor } from './components/ArcReactor';
 import { ChatTimeline } from './components/ChatTimeline';
@@ -12,6 +12,14 @@ import { GoogleMapsPanel } from './components/GoogleMapsPanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
+import { auth, signInWithFirebaseGoogle, signOutFirebase } from './firebase';
+import {
+  ensureUserProfileAndLoadSettings,
+  saveUserSettingsToCloud,
+  subscribeUserMessages,
+  saveMessageToCloud,
+  clearUserMessagesFromCloud,
+} from './utils/firestoreSync';
 import {
   initMeetAuth,
   googleSignIn,
@@ -79,6 +87,13 @@ export default function App() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const lastSavedSettingsJsonRef = useRef<string>('');
+  const settingsRef = useRef<VoiceSettings>(settings);
+  settingsRef.current = settings;
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Save history to localStorage
@@ -95,6 +110,106 @@ export default function App() {
     } catch (_) {}
     soundFX.setEnabled(settings.soundEffects);
   }, [settings]);
+
+  // Firebase Auth readiness gate
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user) {
+        cloudHydratedUidRef.current = null;
+        lastSavedSettingsJsonRef.current = '';
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Hydrate cloud settings and subscribe to Firestore messages when authenticated
+  const firebaseUid = firebaseUser?.uid;
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !firebaseUser) return;
+
+    let cancelled = false;
+    ensureUserProfileAndLoadSettings(firebaseUser, settingsRef.current)
+      .then((cloudSettings) => {
+        if (cancelled) return;
+        lastSavedSettingsJsonRef.current = JSON.stringify(cloudSettings);
+        cloudHydratedUidRef.current = firebaseUid;
+        setSettings(cloudSettings);
+      })
+      .catch((err) => {
+        console.error('Failed to load Firestore profile:', err);
+      });
+
+    const unsubMessages = subscribeUserMessages(
+      firebaseUid,
+      (cloudMessages) => {
+        if (cloudMessages.length > 0) {
+          setMessages(cloudMessages);
+        }
+      },
+      (err) => {
+        console.error('Firestore message listener error:', err);
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubMessages();
+    };
+  }, [authReady, firebaseUid, firebaseUser]);
+
+  // Debounced settings sync to Firestore (>= 1s, skip no-op writes)
+  useEffect(() => {
+    if (!authReady || !firebaseUid || cloudHydratedUidRef.current !== firebaseUid) {
+      return;
+    }
+    const serialized = JSON.stringify(settings);
+    if (serialized === lastSavedSettingsJsonRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      lastSavedSettingsJsonRef.current = serialized;
+      saveUserSettingsToCloud(firebaseUid, settings).catch((err) => {
+        console.error('Failed to sync settings to Firestore:', err);
+      });
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, firebaseUid, settings]);
+
+  const persistCloudMessage = useCallback(
+    (msg: Message) => {
+      if (!authReady || !firebaseUid || cloudHydratedUidRef.current !== firebaseUid) return;
+      saveMessageToCloud(firebaseUid, msg).catch((err) => {
+        console.error('Failed to save message to Firestore:', err);
+      });
+    },
+    [authReady, firebaseUid]
+  );
+
+  const handleToggleCloudSync = async () => {
+    if (firebaseUser) {
+      try {
+        clearAccessToken();
+        setMeetUser(null);
+        setMeetToken(null);
+        setNeedsAuth(true);
+        await signOutFirebase();
+        soundFX.play('deactivate');
+      } catch (err: any) {
+        setErrorMessage(err?.message || 'Failed to sign out of cloud sync.');
+      }
+      return;
+    }
+
+    try {
+      await signInWithFirebaseGoogle();
+      soundFX.play('receive');
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Google sign-in was cancelled or blocked.');
+      soundFX.play('error');
+    }
+  };
 
   // Hook speech synthesizer state changes
   useEffect(() => {
@@ -218,6 +333,8 @@ export default function App() {
             },
           };
           setMessages((prev) => [...prev, userMessage, authPromptMsg]);
+          persistCloudMessage(userMessage);
+          persistCloudMessage(authPromptMsg);
           setIsMeetOpen(true);
           soundFX.play('receive');
           if (settings.autoSpeak) {
@@ -228,6 +345,7 @@ export default function App() {
         }
 
         setMessages((prev) => [...prev, userMessage]);
+        persistCloudMessage(userMessage);
         setState('processing');
         try {
           const res = await fetch('/api/meet/spaces', {
@@ -263,6 +381,7 @@ export default function App() {
             },
           };
           setMessages((prev) => [...prev, createdMsg]);
+          persistCloudMessage(createdMsg);
           soundFX.play('receive');
           if (settings.autoSpeak) {
             setState('speaking');
@@ -279,15 +398,14 @@ export default function App() {
           }
         } catch (err: any) {
           const errMsg = err?.message || 'Unable to create Google Meet space.';
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `jarvis-meet-err-${Date.now()}`,
-              role: 'assistant',
-              content: errMsg,
-              timestamp: new Date().toISOString(),
-            },
-          ]);
+          const meetErrMsg: Message = {
+            id: `jarvis-meet-err-${Date.now()}`,
+            role: 'assistant',
+            content: errMsg,
+            timestamp: new Date().toISOString(),
+          };
+          setMessages((prev) => [...prev, meetErrMsg]);
+          persistCloudMessage(meetErrMsg);
           soundFX.play('error');
           setState('idle');
         }
@@ -304,6 +422,11 @@ export default function App() {
           commandAction: cmdResult.commandAction,
         };
         setMessages([resetMsg]);
+        if (firebaseUid) {
+          clearUserMessagesFromCloud(firebaseUid)
+            .then(() => persistCloudMessage(resetMsg))
+            .catch((err) => console.error('Failed to clear Firestore messages:', err));
+        }
       } else {
         const assistantMessage: Message = {
           id: `jarvis-cmd-${Date.now()}`,
@@ -313,6 +436,8 @@ export default function App() {
           commandAction: cmdResult.commandAction,
         };
         setMessages((prev) => [...prev, userMessage, assistantMessage]);
+        persistCloudMessage(userMessage);
+        persistCloudMessage(assistantMessage);
       }
 
       if (cmdResult.triggerAppAction === 'openDiagnostics') {
@@ -350,6 +475,7 @@ export default function App() {
 
     // Transmission flow to Gemini core
     setMessages((prev) => [...prev, userMessage]);
+    persistCloudMessage(userMessage);
     setState('processing');
 
     const shouldEnableSearch = Boolean(enableSearch || cmdResult.forceSearchGrounding);
@@ -388,6 +514,7 @@ export default function App() {
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
+      persistCloudMessage(assistantMessage);
       soundFX.play('receive');
 
       // Auto-vocalize response if enabled
@@ -422,6 +549,7 @@ export default function App() {
         isHighDemand: true,
       };
       setMessages((prev) => [...prev, assistantErrorMessage]);
+      persistCloudMessage(assistantErrorMessage);
 
       if (settings.autoSpeak) {
         setState('speaking');
@@ -500,14 +628,18 @@ export default function App() {
   const handleClearHistory = () => {
     voiceSynthesizer.stop();
     speechRecognizer.stop();
-    setMessages([
-      {
-        id: `init-${Date.now()}`,
-        role: 'assistant',
-        content: "Memory cache purged. Protocols reset to default parameters, sir.",
-        timestamp: new Date().toISOString(),
-      },
-    ]);
+    const resetMsg: Message = {
+      id: `init-${Date.now()}`,
+      role: 'assistant',
+      content: "Memory cache purged. Protocols reset to default parameters, sir.",
+      timestamp: new Date().toISOString(),
+    };
+    setMessages([resetMsg]);
+    if (firebaseUid) {
+      clearUserMessagesFromCloud(firebaseUid)
+        .then(() => persistCloudMessage(resetMsg))
+        .catch((err) => console.error('Failed to clear Firestore messages:', err));
+    }
     setState('idle');
   };
 
@@ -545,6 +677,9 @@ export default function App() {
           setIsMapsOpen(true);
         }}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
+        isCloudSynced={Boolean(firebaseUser)}
+        cloudUserEmail={firebaseUser?.email}
+        onToggleCloudSync={handleToggleCloudSync}
         onClearHistory={handleClearHistory}
         viewMode={viewMode}
         onChangeViewMode={setViewMode}
@@ -687,22 +822,21 @@ export default function App() {
         onSignOut={handleMeetSignOut}
         onAuthExpired={handleMeetAuthExpired}
         onSpaceCreated={(space) => {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `jarvis-meet-${Date.now()}`,
-              role: 'assistant',
-              content: `Google Meet space created: **${space.meetingCode}**.\n\nJoin link: ${space.meetingUri}`,
-              timestamp: new Date().toISOString(),
-              commandAction: {
-                type: 'create_meet',
-                label: `MEET: ${space.meetingCode}`,
-                status: 'executed',
-                url: space.meetingUri,
-                actionDetails: 'Google Meet space provisioned from Meet HUD.',
-              },
+          const msg: Message = {
+            id: `jarvis-meet-${Date.now()}`,
+            role: 'assistant',
+            content: `Google Meet space created: **${space.meetingCode}**.\n\nJoin link: ${space.meetingUri}`,
+            timestamp: new Date().toISOString(),
+            commandAction: {
+              type: 'create_meet',
+              label: `MEET: ${space.meetingCode}`,
+              status: 'executed',
+              url: space.meetingUri,
+              actionDetails: 'Google Meet space provisioned from Meet HUD.',
             },
-          ]);
+          };
+          setMessages((prev) => [...prev, msg]);
+          persistCloudMessage(msg);
         }}
       />
 

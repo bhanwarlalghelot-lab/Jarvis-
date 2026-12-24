@@ -9,6 +9,8 @@ import {
   Radio, 
   Video,
   MapPin,
+  Cloud,
+  CloudOff,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 
@@ -18,6 +20,9 @@ interface HeaderHUDProps {
   onOpenMeet: () => void;
   onOpenMaps: () => void;
   isMeetConnected: boolean;
+  isCloudSynced: boolean;
+  cloudUserEmail?: string | null;
+  onToggleCloudSync: () => void;
   onClearHistory: () => void;
   viewMode: 'split' | 'reactor' | 'chat';
   onChangeViewMode: (mode: 'split' | 'reactor' | 'chat') => void;
@@ -29,6 +34,9 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenMeet,
   onOpenMaps,
   isMeetConnected,
+  isCloudSynced,
+  cloudUserEmail,
+  onToggleCloudSync,
   onClearHistory,
   viewMode,
   onChangeViewMode,
@@ -129,6 +137,32 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
 
       {/* Right Action buttons */}
       <div className="flex items-center gap-1.5">
+        {/* Firebase Cloud Sync */}
+        <button
+          id="cloud-sync-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onToggleCloudSync();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all ${
+            isCloudSynced
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-cyan-400 text-cyan-400'
+          }`}
+          title={
+            isCloudSynced
+              ? `Cloud Sync Active (${cloudUserEmail || 'Google'}) — Click to sign out`
+              : 'Sign in with Google to sync J.A.R.V.I.S. history & settings'
+          }
+        >
+          {isCloudSynced ? (
+            <Cloud className="w-4 h-4 text-emerald-400" />
+          ) : (
+            <CloudOff className="w-4 h-4 text-cyan-400/70" />
+          )}
+          <span className="hidden md:inline">{isCloudSynced ? 'SYNCED' : 'SYNC'}</span>
+        </button>
+
         {/* Google Maps HUD */}
         <button
           id="open-maps-btn"

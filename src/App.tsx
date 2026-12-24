@@ -75,7 +75,7 @@ export default function App() {
   const [state, setState] = useState<AssistantState>('idle');
   const [interimTranscript, setInterimTranscript] = useState('');
   const [audioLevel, setAudioLevel] = useState(0);
-  const [enableSearch, setEnableSearch] = useState(true);
+  const [enableSearch, setEnableSearch] = useState(false);
   const [continuousMode, setContinuousMode] = useState(false);
   const [viewMode, setViewMode] = useState<'split' | 'reactor' | 'chat'>('split');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -614,10 +614,39 @@ export default function App() {
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to process transmission.');
+        const apiErrorText =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : 'Unable to complete Gemini request right now. Please try again shortly.';
+
+        soundFX.play('error');
+        setErrorMessage(apiErrorText);
+
+        const assistantErrorMessage: Message = {
+          id: `jarvis-error-${Date.now()}`,
+          role: 'assistant',
+          content: apiErrorText,
+          timestamp: new Date().toISOString(),
+          isHighDemand: true,
+        };
+        setMessages((prev) => [...prev, assistantErrorMessage]);
+        persistCloudMessage(assistantErrorMessage);
+
+        if (settings.autoSpeak) {
+          setState('speaking');
+          voiceSynthesizer.speak(apiErrorText, settings, () => {
+            setState('idle');
+            if (continuousMode) {
+              startListening();
+            }
+          });
+        } else {
+          setState('idle');
+        }
+        return;
       }
 
       const assistantMessage: Message = {
@@ -648,7 +677,7 @@ export default function App() {
         setState('idle');
       }
     } catch (err: any) {
-      console.error('Chat error:', err);
+      console.warn('Chat network warning:', err?.message || err);
       soundFX.play('error');
 
       const errorText =

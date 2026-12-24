@@ -50,9 +50,9 @@ Core Directives & Personality:
 
 // Array of Gemini models in prioritized fallback order
 const CANDIDATE_MODELS = [
-  "gemini-4-hydrogen",
   "gemini-helium",
   "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
 ];
 
 const getErrorStatus = (error: any): number | undefined => {
@@ -159,42 +159,61 @@ app.post("/api/chat", async (req, res) => {
     let successfulInteraction: any = null;
     let modelUsed = "";
 
-    // Iterate through candidate models with fallback
-    for (const modelName of CANDIDATE_MODELS) {
-      const maxRetries = 2;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        try {
-          console.log(`[J.A.R.V.I.S. Core] Attempting neural interaction with model: ${modelName} (attempt ${attempt + 1}/${maxRetries + 1})`);
-          const interaction = await ai.interactions.create({
-            model: modelName,
-            input: inputTurns.length === 1 ? message : inputTurns,
-            system_instruction: JARVIS_SYSTEM_INSTRUCTION,
-            ...(tools ? { tools } : {}),
-            store: false,
-          });
+    const runModelPass = async (passTools?: Array<{ type: "google_search" }>) => {
+      for (const modelName of CANDIDATE_MODELS) {
+        const maxRetries = 2;
+        const generationConfig =
+          modelName === "gemini-3.5-flash-lite"
+            ? undefined
+            : { thinking_level: "low" as const };
 
-          if (interaction && (interaction.output_text || interaction.steps?.length)) {
-            successfulInteraction = interaction;
-            modelUsed = modelName;
-            console.log(`[J.A.R.V.I.S. Core] Interaction successful with model: ${modelName}`);
-            break;
-          }
-        } catch (err: any) {
-          lastError = err;
-          console.log(`[J.A.R.V.I.S. Core] Model ${modelName} unavailable (${getErrorStatus(err) || "error"}): ${getErrorMessage(err)}`);
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          try {
+            console.log(
+              `[J.A.R.V.I.S. Core] Attempting neural interaction with model: ${modelName} (attempt ${attempt + 1}/${maxRetries + 1})`
+            );
+            const interaction = await ai.interactions.create({
+              model: modelName,
+              input: inputTurns.length === 1 ? message : inputTurns,
+              system_instruction: JARVIS_SYSTEM_INSTRUCTION,
+              ...(generationConfig ? { generation_config: generationConfig } : {}),
+              ...(passTools ? { tools: passTools } : {}),
+              store: false,
+            });
 
-          if (isTransientError(err) && attempt < maxRetries) {
-            const waitTime = (attempt + 1) * 600;
-            await delay(waitTime);
-            continue;
-          } else {
-            break;
+            if (interaction && (interaction.output_text || interaction.steps?.length)) {
+              successfulInteraction = interaction;
+              modelUsed = modelName;
+              console.log(`[J.A.R.V.I.S. Core] Interaction successful with model: ${modelName}`);
+              return true;
+            }
+          } catch (err: any) {
+            lastError = err;
+            console.log(
+              `[J.A.R.V.I.S. Core] Model ${modelName} unavailable (${getErrorStatus(err) || "error"}): ${getErrorMessage(err)}`
+            );
+
+            if (isTransientError(err) && attempt < maxRetries) {
+              const waitTime = (attempt + 1) * 600;
+              await delay(waitTime);
+              continue;
+            } else {
+              break;
+            }
           }
         }
       }
+      return false;
+    };
 
-      if (successfulInteraction) {
-        break;
+    await runModelPass(tools);
+
+    // If search-grounded pass hit rate/quota limits, retry without search grounding tool
+    if (!successfulInteraction && tools) {
+      const errStatus = getErrorStatus(lastError);
+      if (errStatus === 429 || isQuotaExceededError(lastError) || errStatus === 400) {
+        console.log("[J.A.R.V.I.S. Core] Retrying without search grounding tool...");
+        await runModelPass(undefined);
       }
     }
 

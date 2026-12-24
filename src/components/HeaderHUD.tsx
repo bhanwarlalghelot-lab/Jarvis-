@@ -17,6 +17,7 @@ import {
   HardDrive,
   Table,
   Instagram,
+  Grid,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -32,6 +33,7 @@ interface HeaderHUDProps {
   onOpenDrive: () => void;
   onOpenSheets: () => void;
   onOpenInstagram: () => void;
+  onOpenPlatforms: () => void;
   isMeetConnected: boolean;
   isInstagramConnected: boolean;
   isCloudSynced: boolean;
@@ -53,6 +55,7 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenDrive,
   onOpenSheets,
   onOpenInstagram,
+  onOpenPlatforms,
   isMeetConnected,
   isInstagramConnected,
   isCloudSynced,
@@ -328,6 +331,20 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
           {isInstagramConnected && (
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
           )}
+        </button>
+
+        {/* Mobile Platforms & Apps Hub */}
+        <button
+          id="open-platforms-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenPlatforms();
+          }}
+          className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border border-cyan-500/30 hover:border-cyan-400 text-cyan-300 text-xs font-tech flex items-center gap-1.5 transition-all"
+          title="WhatsApp, Facebook & Mobile Apps Hub"
+        >
+          <Grid className="w-4 h-4 text-cyan-300" />
+          <span className="hidden md:inline">APPS</span>
         </button>
 
         {/* Telemetry Diagnostics */}

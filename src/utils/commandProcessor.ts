@@ -25,6 +25,7 @@ export interface CommandResult {
     | 'openDrive'
     | 'openSheets'
     | 'openInstagram'
+    | 'openPlatforms'
     | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
@@ -32,6 +33,7 @@ export interface CommandResult {
   contactQuery?: string;
   taskTitle?: string;
   driveQuery?: string;
+  whatsappMessage?: string;
 }
 
 // Normalize text for fuzzy intent detection
@@ -582,6 +584,196 @@ export function processJarvisCommand(input: string): CommandResult {
         actionDetails: 'Opened Instagram profile & media panel.',
       },
       triggerAppAction: 'openInstagram',
+    };
+  }
+
+  // 6i. MOBILE PLATFORMS HUB, WHATSAPP, FACEBOOK, TELEGRAM, ETC.
+  const waMsgMatch =
+    norm.match(/^(?:whatsapp (?:par|pe|me) message (?:bhejo|karo)|send whatsapp(?: message)?|whatsapp message)\s+(.+)/i) ||
+    input.match(/^(?:वाट्सएप पर मैसेज भेजो|व्हाट्सएप मैसेज भेजो)\s+(.+)/i);
+
+  if (waMsgMatch && waMsgMatch[1]) {
+    const msg = waMsgMatch[1].trim();
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Maine WhatsApp message ready kar diya hai! Hub se contact chun kar bas Send daba dena.',
+      commandAction: {
+        type: 'open_platforms',
+        label: 'WHATSAPP COMPOSER READY',
+        status: 'executed',
+        actionDetails: `Pre-filled WhatsApp message draft: "${msg.slice(0, 40)}"`,
+      },
+      triggerAppAction: 'openPlatforms',
+      whatsappMessage: msg,
+    };
+  }
+
+  if (
+    /^(open whatsapp|whatsapp|whatsapp kholo|whatsapp open karo|whatsapp chalao|open wa)$/i.test(norm) ||
+    /^(वाट्सएप खोलो|व्हाट्सएप खोलो)$/i.test(norm)
+  ) {
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'WhatsApp quick panel khol diya hai! Number ya message daal kar seedhe WhatsApp khol sakte ho.',
+      commandAction: {
+        type: 'open_platforms',
+        label: 'OPEN WHATSAPP HUB',
+        status: 'executed',
+        url: 'https://web.whatsapp.com',
+        actionDetails: 'Opened Platforms Hub with WhatsApp launcher.',
+      },
+      triggerAppAction: 'openPlatforms',
+    };
+  }
+
+  if (
+    /^(open facebook|facebook|fb kholo|facebook kholo|open fb|facebook open karo|facebook chalao)$/i.test(norm) ||
+    /^(फेसबुक खोलो|एफबी खोलो)$/i.test(norm)
+  ) {
+    const url = 'https://www.facebook.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Chalo, Facebook khol diya hai!',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN FACEBOOK',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened facebook.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(open messenger|messenger|messenger kholo|fb messenger kholo)$/i.test(norm)) {
+    const url = 'https://www.messenger.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Messenger khol diya hai!',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN MESSENGER',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened messenger.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(open telegram|telegram|telegram kholo|open tg)$/i.test(norm)) {
+    const url = 'https://web.telegram.org';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Telegram khol diya hai!',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN TELEGRAM',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened web.telegram.org',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(open linkedin|linkedin|linkedin kholo)$/i.test(norm)) {
+    const url = 'https://www.linkedin.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'LinkedIn khol diya hai!',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN LINKEDIN',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened linkedin.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(open snapchat|snapchat|snapchat kholo|snap kholo)$/i.test(norm)) {
+    const url = 'https://web.snapchat.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Snapchat khol diya hai!',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN SNAPCHAT',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened web.snapchat.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(open spotify|spotify|spotify kholo)$/i.test(norm)) {
+    const url = 'https://open.spotify.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Spotify khol diya hai! Badhiya gaane suno.',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN SPOTIFY',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened open.spotify.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (/^(open gmail|gmail|gmail kholo|open email|email kholo|mail kholo)$/i.test(norm)) {
+    const url = 'https://mail.google.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Gmail khol diya hai!',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN GMAIL',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened mail.google.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (
+    /^(open apps|apps kholo|all apps|platforms|platforms dikhao|open platforms|social hub|apps hub|mere apps dikhao|mobile apps)$/i.test(
+      norm
+    ) ||
+    /^(ऐप्स खोलो|सारे ऐप्स दिखाओ|प्लेटफॉर्म खोलो)$/i.test(norm)
+  ) {
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Ye lo dost, tumhare saare connected tools aur social apps ek jagah khol diye!',
+      commandAction: {
+        type: 'open_platforms',
+        label: 'OPEN PLATFORMS HUB',
+        status: 'executed',
+        actionDetails: 'Opened Mobile Platforms & Apps Hub.',
+      },
+      triggerAppAction: 'openPlatforms',
     };
   }
 

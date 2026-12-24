@@ -15,6 +15,7 @@ import { GoogleChatPanel } from './components/GoogleChatPanel';
 import { GoogleDrivePanel } from './components/GoogleDrivePanel';
 import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
 import { InstagramPanel } from './components/InstagramPanel';
+import { PlatformsHubPanel } from './components/PlatformsHubPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
@@ -98,6 +99,8 @@ export default function App() {
   const [isSheetsOpen, setIsSheetsOpen] = useState(false);
   const [isInstagramOpen, setIsInstagramOpen] = useState(false);
   const [isInstagramConnected, setIsInstagramConnected] = useState(false);
+  const [isPlatformsOpen, setIsPlatformsOpen] = useState(false);
+  const [whatsAppDraftMessage, setWhatsAppDraftMessage] = useState('');
   const [mapsInitialQuery, setMapsInitialQuery] = useState('');
   const [contactsInitialQuery, setContactsInitialQuery] = useState('');
   const [driveInitialQuery, setDriveInitialQuery] = useState('');
@@ -614,6 +617,9 @@ export default function App() {
         setIsSheetsOpen(true);
       } else if (cmdResult.triggerAppAction === 'openInstagram') {
         setIsInstagramOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openPlatforms') {
+        setWhatsAppDraftMessage(cmdResult.whatsappMessage || '');
+        setIsPlatformsOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -887,6 +893,10 @@ export default function App() {
         }}
         onOpenSheets={() => setIsSheetsOpen(true)}
         onOpenInstagram={() => setIsInstagramOpen(true)}
+        onOpenPlatforms={() => {
+          setWhatsAppDraftMessage('');
+          setIsPlatformsOpen(true);
+        }}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
         isInstagramConnected={isInstagramConnected}
         isCloudSynced={Boolean(firebaseUser)}
@@ -1141,6 +1151,23 @@ export default function App() {
         isOpen={isInstagramOpen}
         onClose={() => setIsInstagramOpen(false)}
         onConnectionChange={setIsInstagramConnected}
+      />
+
+      {/* Mobile Platforms & Social Apps Hub */}
+      <PlatformsHubPanel
+        isOpen={isPlatformsOpen}
+        onClose={() => setIsPlatformsOpen(false)}
+        initialWhatsAppMessage={whatsAppDraftMessage}
+        onOpenInApp={(panel) => {
+          if (panel === 'instagram') setIsInstagramOpen(true);
+          else if (panel === 'maps') setIsMapsOpen(true);
+          else if (panel === 'meet') setIsMeetOpen(true);
+          else if (panel === 'contacts') setIsContactsOpen(true);
+          else if (panel === 'tasks') setIsTasksOpen(true);
+          else if (panel === 'chat') setIsChatOpen(true);
+          else if (panel === 'drive') setIsDriveOpen(true);
+          else if (panel === 'sheets') setIsSheetsOpen(true);
+        }}
       />
 
       {/* Offline Connectivity Indicator */}

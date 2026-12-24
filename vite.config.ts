@@ -83,6 +83,22 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'disable-hmr-ws',
+        apply: 'serve',
+        enforce: 'post',
+        transform(code, id) {
+          if (
+            (id.includes('@vite/client') || id.includes('vite/dist/client/client')) &&
+            code.includes('wsTransport.connect(handlers)')
+          ) {
+            return {
+              code: code.replaceAll('async connect(handlers) {', 'async connect(_handlers) { return;'),
+              map: null,
+            };
+          }
+        },
+      },
     ],
     resolve: {
       alias: {
@@ -91,6 +107,7 @@ export default defineConfig(() => {
     },
     server: {
       hmr: false,
+      ws: false,
       watch: null,
     },
   };

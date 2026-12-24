@@ -220,28 +220,26 @@ export default function App() {
     } catch (err: any) {
       console.error('Chat error:', err);
       soundFX.play('error');
-      
-      const isHindi = /[\u0900-\u097F]|(?:karo|batao|kaisa|kya|hai|samay|mausam|khojo|dhoondo|chup|kholo)/i.test(text.trim());
-      const fallbackReply = shouldEnableSearch
-        ? (isHindi
-            ? 'माफ़ कीजिए सर, इस समय लाइव सर्च उपलब्ध नहीं है।'
-            : 'My apologies, sir. Live web search is currently unavailable.')
-        : (isHindi
-            ? 'माफ़ कीजिए सर, न्यूरल नेटवर्क पर अत्यधिक लोड के कारण प्रतिक्रिया देने में असमर्थ हूँ।'
-            : 'Sir, neural processing clusters are temporarily experiencing heavy traffic.');
+
+      const errorText =
+        err?.message && err.message !== 'Failed to fetch'
+          ? err.message
+          : 'Unable to reach J.A.R.V.I.S. core service. Please verify your network connection and API configuration.';
+
+      setErrorMessage(errorText);
 
       const assistantErrorMessage: Message = {
         id: `jarvis-error-${Date.now()}`,
         role: 'assistant',
-        content: fallbackReply,
+        content: errorText,
         timestamp: new Date().toISOString(),
         isHighDemand: true,
       };
       setMessages((prev) => [...prev, assistantErrorMessage]);
-      
+
       if (settings.autoSpeak) {
         setState('speaking');
-        voiceSynthesizer.speak(fallbackReply, settings, () => {
+        voiceSynthesizer.speak(errorText, settings, () => {
           setState('idle');
           if (continuousMode) {
             startListening();

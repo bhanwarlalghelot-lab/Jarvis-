@@ -50,27 +50,42 @@ Core Directives & Personality:
 
 // Array of Gemini models in prioritized fallback order
 const CANDIDATE_MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-helium",
   "gemini-3.5-flash-lite",
-  "gemini-3.7-flash",
 ];
 
-// Helper to determine if an error is a retryable / high-demand error
-const isRetryableError = (error: any): boolean => {
-  if (!error) return false;
-  const status = error.status || error.statusCode || error.response?.status;
-  if (status === 503 || status === 429 || status === 500 || status === 502 || status === 504) {
+const getErrorStatus = (error: any): number | undefined => {
+  return error?.status || error?.statusCode || error?.response?.status || error?.error?.code;
+};
+
+const getErrorMessage = (error: any): string => {
+  return String(error?.message || error?.error?.message || error || "");
+};
+
+const isQuotaExceededError = (error: any): boolean => {
+  const status = getErrorStatus(error);
+  const msg = getErrorMessage(error).toLowerCase();
+  return (
+    msg.includes("exceeded your current quota") ||
+    msg.includes("billing details") ||
+    (status === 429 && msg.includes("quota"))
+  );
+};
+
+// Helper to determine if an error is a transient error worth retrying on the same model
+const isTransientError = (error: any): boolean => {
+  if (!error || isQuotaExceededError(error)) return false;
+  const status = getErrorStatus(error);
+  if (status === 503 || status === 500 || status === 502 || status === 504) {
     return true;
   }
-  const message = (error.message || "").toLowerCase();
+  const message = getErrorMessage(error).toLowerCase();
   return (
     message.includes("503") ||
-    message.includes("429") ||
     message.includes("unavailable") ||
     message.includes("high demand") ||
-    message.includes("resource exhausted") ||
     message.includes("overloaded") ||
-    message.includes("rate limit") ||
-    message.includes("quota") ||
     message.includes("temporarily unavailable") ||
     message.includes("try again later")
   );
@@ -82,7 +97,7 @@ const isHindiText = (text: string): boolean => {
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Chat API endpoint with automatic multi-model fallback & retries
+// Chat API endpoint using Interactions API with multi-model fallback & transient retries
 app.post("/api/chat", async (req, res) => {
   try {
     const { message, history = [], enableSearch = false } = req.body;
@@ -94,42 +109,39 @@ app.post("/api/chat", async (req, res) => {
     const ai = getGeminiClient();
 
     if (!ai) {
-      const isHindi = isHindiText(message);
-      const reply = isHindi
-        ? "माफ़ कीजिए सर, GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया पर्यावरण चर (Environment Variables) में अपनी API Key दर्ज करें। तब तक मेरे लोकल कमांड्स (जैसे समय, मौसम, यूट्यूब, मैप्स, और सेटिंग्स) पूरी तरह सक्रिय हैं।"
-        : "My apologies, sir. GEMINI_API_KEY is not configured in the environment. Please set your API key to enable full neural network access. Meanwhile, my local systems for time, weather, YouTube, maps, and diagnostics remain fully operational.";
-      return res.json({
-        reply,
-        sources: [],
-        modelUsed: "offline-mode",
-        timestamp: new Date().toISOString(),
+      return res.status(503).json({
+        error: "GEMINI_API_KEY is not configured. Please add your API key in Settings > Secrets.",
       });
     }
 
-    // Convert history format to Gemini format if provided
-    const formattedContents = [];
+    // Build stateless turn history for Interactions API
+    const inputTurns: Array<
+      | { type: "user_input"; content: Array<{ type: "text"; text: string }> }
+      | { type: "model_output"; content: Array<{ type: "text"; text: string }> }
+    > = [];
 
     if (Array.isArray(history) && history.length > 0) {
       for (const item of history) {
-        if (item.role === "user" || item.role === "assistant" || item.role === "model") {
-          formattedContents.push({
-            role: item.role === "assistant" ? "model" : "user",
-            parts: [{ text: item.content || item.text || "" }],
+        const text = typeof (item.content ?? item.text) === "string" ? (item.content ?? item.text).trim() : "";
+        if (!text) continue;
+        if (item.role === "user") {
+          inputTurns.push({
+            type: "user_input",
+            content: [{ type: "text", text }],
+          });
+        } else if (item.role === "assistant" || item.role === "model") {
+          inputTurns.push({
+            type: "model_output",
+            content: [{ type: "text", text }],
           });
         }
       }
     }
 
-    // Add current user prompt
-    formattedContents.push({
-      role: "user",
-      parts: [{ text: message }],
+    inputTurns.push({
+      type: "user_input",
+      content: [{ type: "text", text: message }],
     });
-
-    const config: any = {
-      systemInstruction: JARVIS_SYSTEM_INSTRUCTION,
-      temperature: 0.7,
-    };
 
     // Auto-detect search keywords if search is enabled or requested in prompt
     const hasSearchIntent =
@@ -138,12 +150,13 @@ app.post("/api/chat", async (req, res) => {
         message
       );
 
-    if (enableSearch || hasSearchIntent) {
-      config.tools = [{ googleSearch: {} }];
-    }
+    const tools =
+      enableSearch || hasSearchIntent
+        ? [{ type: "google_search" as const }]
+        : undefined;
 
     let lastError: any = null;
-    let successfulResponse: any = null;
+    let successfulInteraction: any = null;
     let modelUsed = "";
 
     // Iterate through candidate models with fallback
@@ -151,55 +164,62 @@ app.post("/api/chat", async (req, res) => {
       const maxRetries = 2;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         try {
-          console.log(`[J.A.R.V.I.S. Core] Attempting neural generation with model: ${modelName} (attempt ${attempt + 1}/${maxRetries + 1})`);
-          const response = await ai.models.generateContent({
+          console.log(`[J.A.R.V.I.S. Core] Attempting neural interaction with model: ${modelName} (attempt ${attempt + 1}/${maxRetries + 1})`);
+          const interaction = await ai.interactions.create({
             model: modelName,
-            contents: formattedContents,
-            config,
+            input: inputTurns.length === 1 ? message : inputTurns,
+            system_instruction: JARVIS_SYSTEM_INSTRUCTION,
+            ...(tools ? { tools } : {}),
+            store: false,
           });
 
-          if (response && (response.text || response.candidates?.length)) {
-            successfulResponse = response;
+          if (interaction && (interaction.output_text || interaction.steps?.length)) {
+            successfulInteraction = interaction;
             modelUsed = modelName;
-            console.log(`[J.A.R.V.I.S. Core] Generation successful with model: ${modelName}`);
+            console.log(`[J.A.R.V.I.S. Core] Interaction successful with model: ${modelName}`);
             break;
           }
         } catch (err: any) {
           lastError = err;
-          console.warn(`[J.A.R.V.I.S. Core] Model ${modelName} encountered error:`, err?.message || err);
+          console.log(`[J.A.R.V.I.S. Core] Model ${modelName} unavailable (${getErrorStatus(err) || "error"}): ${getErrorMessage(err)}`);
 
-          if (isRetryableError(err) && attempt < maxRetries) {
+          if (isTransientError(err) && attempt < maxRetries) {
             const waitTime = (attempt + 1) * 600;
-            console.log(`[J.A.R.V.I.S. Core] Transient error detected. Retrying in ${waitTime}ms...`);
             await delay(waitTime);
             continue;
           } else {
-            // Move to next fallback model immediately if non-retryable or retries exhausted
             break;
           }
         }
       }
 
-      if (successfulResponse) {
+      if (successfulInteraction) {
         break;
       }
     }
 
-    // If models succeeded
-    if (successfulResponse) {
+    if (successfulInteraction) {
       const responseText =
-        successfulResponse.text || "I am at your service, sir, though I received an empty transmission.";
+        successfulInteraction.output_text ||
+        "I am at your service, sir, though I received an empty transmission.";
 
       // Extract web search grounding sources if present
       const sources: Array<{ title: string; uri: string }> = [];
-      const groundingChunks = successfulResponse.candidates?.[0]?.groundingMetadata?.groundingChunks;
-      if (groundingChunks && Array.isArray(groundingChunks)) {
-        for (const chunk of groundingChunks) {
-          if (chunk.web?.uri) {
-            sources.push({
-              title: chunk.web.title || chunk.web.uri,
-              uri: chunk.web.uri,
-            });
+      const seenUrls = new Set<string>();
+      for (const step of successfulInteraction.steps ?? []) {
+        if (step.type === "model_output") {
+          for (const block of step.content ?? []) {
+            if (block.type === "text") {
+              for (const ann of block.annotations ?? []) {
+                if (ann.type === "url_citation" && ann.url && !seenUrls.has(ann.url)) {
+                  seenUrls.add(ann.url);
+                  sources.push({
+                    title: ann.title || ann.url,
+                    uri: ann.url,
+                  });
+                }
+              }
+            }
           }
         }
       }
@@ -212,38 +232,38 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    // If ALL models failed, deliver a concise, polite J.A.R.V.I.S. response stating live search is unavailable
-    console.error("[J.A.R.V.I.S. Core] All Gemini model fallbacks exhausted. Last error:", lastError?.message || lastError);
+    const lastStatus = getErrorStatus(lastError);
+    const lastMsg = getErrorMessage(lastError);
     const isHindi = isHindiText(message);
-    const fallbackReply = (enableSearch || hasSearchIntent)
-      ? (isHindi
-          ? "माफ़ कीजिए सर, इस समय लाइव सर्च उपलब्ध नहीं है। मैं रीयल-टाइम डेटा पुनर्प्राप्त करने में असमर्थ हूँ।"
-          : "My apologies, sir. Live search is currently unavailable. I am unable to retrieve real-time search datalinks at this moment.")
-      : (isHindi
-          ? "माफ़ कीजिए सर, सर्वर पर अत्यधिक लोड के कारण प्रतिक्रिया देने में असमर्थ हूँ। कृपया कुछ क्षणों बाद पुनः प्रयास करें।"
-          : "My apologies, sir. Global neural processing clusters are temporarily experiencing high demand. Please try your inquiry again in a moment.");
 
-    return res.json({
-      reply: fallbackReply,
-      sources: [],
-      modelUsed: "live-search-unavailable",
-      isHighDemand: true,
-      timestamp: new Date().toISOString(),
+    if (lastStatus === 429 || isQuotaExceededError(lastError) || lastMsg.toLowerCase().includes("resource_exhausted")) {
+      return res.status(429).json({
+        error: isHindi
+          ? "माफ़ कीजिए सर, Gemini API कोटा समाप्त हो गया है। कृपया Settings > Secrets में जाकर बिलिंग-सक्षम API कुंजी चुनें या कुछ देर बाद प्रयास करें।"
+          : "Gemini API quota exceeded (429 RESOURCE_EXHAUSTED). Please check your rate limits or select a billing-enabled API key in Settings > Secrets.",
+        code: 429,
+      });
+    }
+
+    if (lastStatus === 403 || lastStatus === 400 || lastMsg.toLowerCase().includes("api_key_invalid") || lastMsg.toLowerCase().includes("permission_denied")) {
+      return res.status(403).json({
+        error: isHindi
+          ? "माफ़ कीजिए सर, Gemini API कुंजी अमान्य है या अनुमति नहीं है। कृपया Settings > Secrets में API कुंजी जांचें।"
+          : "Gemini API key is invalid or lacks permission. Please verify your API key in Settings > Secrets.",
+        code: 403,
+      });
+    }
+
+    return res.status(502).json({
+      error: isHindi
+        ? "माफ़ कीजिए सर, Gemini सेवा से संपर्क नहीं हो पा रहा है। कृपया कुछ क्षणों बाद पुनः प्रयास करें।"
+        : `Unable to complete Gemini request: ${lastMsg || "Upstream service unavailable."}`,
+      code: lastStatus || 502,
     });
   } catch (error: any) {
     console.error("Gemini Chat Error:", error);
-    const userMsg = typeof req.body?.message === "string" ? req.body.message.trim() : "";
-    const isHindi = isHindiText(userMsg);
-    const errReply = isHindi
-      ? "माफ़ कीजिए सर, इस समय लाइव सर्च और न्यूरल नेटवर्क उपलब्ध नहीं है। कृपया थोड़ी देर बाद प्रयास करें।"
-      : "My apologies, sir. Live search is currently unavailable due to network traffic. Please try your inquiry again in a moment.";
-
-    return res.status(200).json({
-      reply: errReply,
-      sources: [],
-      modelUsed: "live-search-unavailable",
-      isHighDemand: true,
-      timestamp: new Date().toISOString(),
+    return res.status(500).json({
+      error: error?.message || "Unexpected server error processing Gemini request.",
     });
   }
 });

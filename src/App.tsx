@@ -85,6 +85,13 @@ export default function App() {
     });
   }, []);
 
+  // Check speech recognition support on mount
+  useEffect(() => {
+    if (!speechRecognizer.isSupported()) {
+      setErrorMessage("Speech recognition is not supported in this browser. Please open in Google Chrome on Android or desktop, or type your commands below.");
+    }
+  }, []);
+
   // Send message to Gemini server API or execute local browser commands
   const handleSendMessage = async (text: string, isVoice: boolean = false) => {
     if (!text.trim() || state === 'processing') return;

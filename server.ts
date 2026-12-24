@@ -18,9 +18,9 @@ app.get("/api/health", (req, res) => {
 
 // Initialize Gemini Client
 const getGeminiClient = () => {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
   if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured.");
+    return null;
   }
   return new GoogleGenAI({
     apiKey,
@@ -50,9 +50,8 @@ Core Directives & Personality:
 
 // Array of Gemini models in prioritized fallback order
 const CANDIDATE_MODELS = [
+  "gemini-3.5-flash-lite",
   "gemini-3.7-flash",
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
 ];
 
 // Helper to determine if an error is a retryable / high-demand error
@@ -93,6 +92,19 @@ app.post("/api/chat", async (req, res) => {
     }
 
     const ai = getGeminiClient();
+
+    if (!ai) {
+      const isHindi = isHindiText(message);
+      const reply = isHindi
+        ? "माफ़ कीजिए सर, GEMINI_API_KEY कॉन्फ़िगर नहीं है। कृपया पर्यावरण चर (Environment Variables) में अपनी API Key दर्ज करें। तब तक मेरे लोकल कमांड्स (जैसे समय, मौसम, यूट्यूब, मैप्स, और सेटिंग्स) पूरी तरह सक्रिय हैं।"
+        : "My apologies, sir. GEMINI_API_KEY is not configured in the environment. Please set your API key to enable full neural network access. Meanwhile, my local systems for time, weather, YouTube, maps, and diagnostics remain fully operational.";
+      return res.json({
+        reply,
+        sources: [],
+        modelUsed: "offline-mode",
+        timestamp: new Date().toISOString(),
+      });
+    }
 
     // Convert history format to Gemini format if provided
     const formattedContents = [];

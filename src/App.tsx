@@ -15,9 +15,15 @@ import { GoogleChatPanel } from './components/GoogleChatPanel';
 import { GoogleDrivePanel } from './components/GoogleDrivePanel';
 import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
 import { InstagramPanel } from './components/InstagramPanel';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
+import {
+  acquireWakeLock,
+  releaseWakeLock,
+  sendBackgroundNotification,
+} from './utils/backgroundManager';
 import { auth, signInWithFirebaseGoogle, signOutFirebase } from './firebase';
 import {
   ensureUserProfileAndLoadSettings,
@@ -47,6 +53,8 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   autoSpeak: true,
   soundEffects: true,
   wakeWordEnabled: false,
+  backgroundNotifications: false,
+  keepAwake: false,
 };
 
 export default function App() {
@@ -125,6 +133,27 @@ export default function App() {
     } catch (_) {}
     soundFX.setEnabled(settings.soundEffects);
   }, [settings]);
+
+  // Keep Screen Awake (Wake Lock) lifecycle with visibilitychange re-acquisition
+  useEffect(() => {
+    if (!settings.keepAwake) {
+      releaseWakeLock();
+      return;
+    }
+
+    acquireWakeLock();
+    const handleVisibilityChange = () => {
+      if (!document.hidden && settingsRef.current.keepAwake) {
+        acquireWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      releaseWakeLock();
+    };
+  }, [settings.keepAwake]);
 
   // Firebase Auth readiness gate
   useEffect(() => {
@@ -682,6 +711,11 @@ export default function App() {
       persistCloudMessage(assistantMessage);
       soundFX.play('receive');
 
+      // Send background notification if user switched tabs/apps while waiting
+      if (settings.backgroundNotifications && document.hidden) {
+        sendBackgroundNotification('J.A.R.V.I.S.', data.reply, true);
+      }
+
       // Auto-vocalize response if enabled
       if (settings.autoSpeak) {
         setState('speaking');
@@ -1108,6 +1142,9 @@ export default function App() {
         onClose={() => setIsInstagramOpen(false)}
         onConnectionChange={setIsInstagramConnected}
       />
+
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
     </div>
   );
 }

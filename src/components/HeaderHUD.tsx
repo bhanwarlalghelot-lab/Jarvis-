@@ -19,6 +19,7 @@ import {
   Instagram,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderHUDProps {
   onOpenSettings: () => void;
@@ -342,6 +343,9 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
           <Activity className="w-4 h-4 text-cyan-400" />
           <span className="hidden md:inline">HUD</span>
         </button>
+
+        {/* Install App (PWA) */}
+        <PWAInstallButton compact />
 
         {/* Settings Modal */}
         <button

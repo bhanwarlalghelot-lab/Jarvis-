@@ -2,7 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { VoiceSettings } from '../types';
 import { voiceSynthesizer } from '../utils/speech';
 import { soundFX } from '../utils/audioEffects';
-import { X, Volume2, Sliders, Mic, ShieldAlert, Sparkles, Check } from 'lucide-react';
+import { X, Volume2, Sliders, Bell, Smartphone, Check, Sun } from 'lucide-react';
+import {
+  getNotificationPermission,
+  requestNotificationPermission,
+  isWakeLockSupported,
+  sendBackgroundNotification,
+  type NotificationPermissionState,
+} from '../utils/backgroundManager';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -18,12 +26,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
 }) => {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermissionState>('default');
+  const [testSent, setTestSent] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setVoices(voiceSynthesizer.getVoices());
+      setNotifPermission(getNotificationPermission());
+      setTestSent(false);
     }
   }, [isOpen]);
+
+  const handleEnableNotifications = async () => {
+    soundFX.play('click');
+    const result = await requestNotificationPermission();
+    setNotifPermission(result);
+    if (result === 'granted') {
+      onUpdateSettings({ ...settings, backgroundNotifications: true });
+    }
+  };
+
+  const handleTestNotification = async () => {
+    soundFX.play('click');
+    const ok = await sendBackgroundNotification(
+      'J.A.R.V.I.S. Background Alert',
+      'Notifications are active, sir. I will alert you when replies arrive while you switch apps.',
+      false
+    );
+    if (ok) {
+      setTestSent(true);
+      window.setTimeout(() => setTestSent(false), 2500);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -168,6 +202,105 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="w-4 h-4 accent-cyan-400 rounded cursor-pointer"
             />
           </label>
+        </div>
+
+        {/* Background Mode & App Permissions */}
+        <div className="space-y-3 pt-3 border-t border-cyan-500/20">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-tech text-cyan-400 tracking-wider flex items-center gap-1.5">
+              <Smartphone className="w-3.5 h-3.5" />
+              BACKGROUND &amp; APP PERMISSIONS
+            </span>
+          </div>
+
+          {/* Background Notifications */}
+          <div className="rounded-xl bg-gray-900/70 border border-cyan-500/20 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Bell className="w-4 h-4 text-cyan-300 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-tech text-cyan-100">BACKGROUND ALERTS</p>
+                  <p className="text-[11px] text-cyan-400/70">
+                    Notify when a reply arrives while using another app or tab.
+                  </p>
+                </div>
+              </div>
+
+              {notifPermission === 'granted' ? (
+                <input
+                  id="bg-notifications-checkbox"
+                  type="checkbox"
+                  checked={Boolean(settings.backgroundNotifications)}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, backgroundNotifications: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-cyan-400 rounded cursor-pointer shrink-0"
+                />
+              ) : notifPermission === 'unsupported' ? (
+                <span className="text-[10px] font-mono text-amber-300 shrink-0">UNSUPPORTED</span>
+              ) : notifPermission === 'denied' ? (
+                <span className="text-[10px] font-mono text-red-300 shrink-0">BLOCKED</span>
+              ) : (
+                <button
+                  type="button"
+                  id="allow-notifications-btn"
+                  onClick={handleEnableNotifications}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[10px] font-tech tracking-wider shrink-0"
+                >
+                  ALLOW
+                </button>
+              )}
+            </div>
+
+            {notifPermission === 'granted' && (
+              <div className="flex items-center justify-between text-[11px] pt-1 border-t border-cyan-500/10">
+                <span className="text-emerald-300 font-mono">Permission granted</span>
+                <button
+                  type="button"
+                  onClick={handleTestNotification}
+                  className="text-cyan-300 hover:text-cyan-100 underline"
+                >
+                  {testSent ? 'Test alert sent!' : 'Send test alert'}
+                </button>
+              </div>
+            )}
+
+            {notifPermission === 'denied' && (
+              <p className="text-[11px] text-red-300/80">
+                Notifications are blocked in your browser site settings. Allow them from the address bar lock icon.
+              </p>
+            )}
+          </div>
+
+          {/* Keep Screen Awake (Wake Lock) */}
+          <label className="rounded-xl bg-gray-900/70 border border-cyan-500/20 p-3 flex items-center justify-between gap-2 cursor-pointer">
+            <div className="flex items-center gap-2 min-w-0">
+              <Sun className="w-4 h-4 text-cyan-300 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-tech text-cyan-100">KEEP ACTIVE (PREVENT SLEEP)</p>
+                <p className="text-[11px] text-cyan-400/70">
+                  {isWakeLockSupported()
+                    ? 'Stops the screen from dimming during hands-free sessions.'
+                    : 'Wake Lock is not supported in this browser.'}
+                </p>
+              </div>
+            </div>
+            <input
+              id="keep-awake-checkbox"
+              type="checkbox"
+              disabled={!isWakeLockSupported()}
+              checked={Boolean(settings.keepAwake)}
+              onChange={(e) => onUpdateSettings({ ...settings, keepAwake: e.target.checked })}
+              className="w-4 h-4 accent-cyan-400 rounded cursor-pointer disabled:opacity-40 shrink-0"
+            />
+          </label>
+
+          {/* Installable App Button */}
+          <PWAInstallButton />
+
+          <p className="text-[11px] text-cyan-400/60 leading-relaxed">
+            Note: Installing J.A.R.V.I.S. enables offline loading, background reply alerts, and screen wake lock. Browsers cannot keep the microphone continuously active after the app is force-closed or the phone is locked.
+          </p>
         </div>
 
         {/* Test Speech Button */}

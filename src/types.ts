@@ -28,6 +28,8 @@ export interface VoiceSettings {
   autoSpeak: boolean;
   soundEffects: boolean;
   wakeWordEnabled: boolean;
+  backgroundNotifications?: boolean;
+  keepAwake?: boolean;
 }
 
 export interface SystemTelemetry {

@@ -174,3 +174,26 @@ export interface GoogleDriveFile {
     emailAddress?: string;
   }>;
 }
+
+export interface GoogleSheetSummary {
+  id: string;
+  name: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+}
+
+export interface GoogleSheetTab {
+  sheetId: number;
+  title: string;
+  index?: number;
+  rowCount?: number;
+  columnCount?: number;
+}
+
+export interface GoogleSpreadsheetMeta {
+  spreadsheetId: string;
+  title: string;
+  spreadsheetUrl?: string;
+  sheets: GoogleSheetTab[];
+}
+

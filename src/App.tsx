@@ -13,6 +13,7 @@ import { GoogleContactsPanel } from './components/GoogleContactsPanel';
 import { GoogleTasksPanel } from './components/GoogleTasksPanel';
 import { GoogleChatPanel } from './components/GoogleChatPanel';
 import { GoogleDrivePanel } from './components/GoogleDrivePanel';
+import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
@@ -85,6 +86,7 @@ export default function App() {
   const [isTasksOpen, setIsTasksOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isDriveOpen, setIsDriveOpen] = useState(false);
+  const [isSheetsOpen, setIsSheetsOpen] = useState(false);
   const [mapsInitialQuery, setMapsInitialQuery] = useState('');
   const [contactsInitialQuery, setContactsInitialQuery] = useState('');
   const [driveInitialQuery, setDriveInitialQuery] = useState('');
@@ -562,6 +564,8 @@ export default function App() {
       } else if (cmdResult.triggerAppAction === 'openDrive') {
         setDriveInitialQuery(cmdResult.driveQuery || '');
         setIsDriveOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openSheets') {
+        setIsSheetsOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -799,6 +803,7 @@ export default function App() {
           setDriveInitialQuery('');
           setIsDriveOpen(true);
         }}
+        onOpenSheets={() => setIsSheetsOpen(true)}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
         isCloudSynced={Boolean(firebaseUser)}
         cloudUserEmail={firebaseUser?.email}
@@ -1021,6 +1026,21 @@ export default function App() {
         isOpen={isDriveOpen}
         onClose={() => setIsDriveOpen(false)}
         initialQuery={driveInitialQuery}
+        user={meetUser}
+        token={meetToken}
+        isCheckingAuth={isCheckingAuth}
+        needsAuth={needsAuth}
+        isLoggingIn={isLoggingIn}
+        authNotice={authNotice}
+        onSignIn={handleMeetSignIn}
+        onSignOut={handleMeetSignOut}
+        onAuthExpired={handleMeetAuthExpired}
+      />
+
+      {/* Google Sheets Matrix Panel */}
+      <GoogleSheetsPanel
+        isOpen={isSheetsOpen}
+        onClose={() => setIsSheetsOpen(false)}
         user={meetUser}
         token={meetToken}
         isCheckingAuth={isCheckingAuth}

@@ -1177,6 +1177,243 @@ app.delete("/api/drive/files/:fileId", async (req, res) => {
   }
 });
 
+// Google Sheets API v4 Proxy Routes
+const forwardSheetsResponse = async (sheetsRes: Response, res: express.Response, fallbackMsg: string) => {
+  const text = await sheetsRes.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  if (!sheetsRes.ok) {
+    const message = data?.error?.message || `${fallbackMsg} (${sheetsRes.status}).`;
+    return res.status(sheetsRes.status).json({
+      error: message,
+      status: sheetsRes.status,
+      details: data?.error,
+    });
+  }
+  return res.json(data);
+};
+
+app.get("/api/sheets/files", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const qText = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const clauses = [
+    "mimeType = 'application/vnd.google-apps.spreadsheet'",
+    "trashed = false",
+  ];
+  if (qText) {
+    clauses.push(`name contains '${escapeDriveQueryTerm(qText)}'`);
+  }
+  const params = new URLSearchParams({
+    q: clauses.join(" and "),
+    pageSize: "30",
+    orderBy: "modifiedTime desc",
+    fields: "files(id,name,modifiedTime,webViewLink)",
+  });
+  try {
+    const driveRes = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return forwardSheetsResponse(driveRes, res, "Failed to list Google Spreadsheets");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to list spreadsheets." });
+  }
+});
+
+app.post("/api/sheets/spreadsheets", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  const initialSheetTitle =
+    typeof req.body?.initialSheetTitle === "string" ? req.body.initialSheetTitle.trim() : "";
+  if (!title) {
+    return res.status(400).json({ error: "Spreadsheet title is required." });
+  }
+  const body: Record<string, unknown> = {
+    properties: { title },
+  };
+  if (initialSheetTitle) {
+    body.sheets = [{ properties: { title: initialSheetTitle } }];
+  }
+  try {
+    const sheetsRes = await fetch("https://sheets.googleapis.com/v4/spreadsheets", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return forwardSheetsResponse(sheetsRes, res, "Failed to create spreadsheet");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to create spreadsheet." });
+  }
+});
+
+app.get("/api/sheets/spreadsheets/:spreadsheetId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const spreadsheetId = encodeURIComponent(req.params.spreadsheetId);
+  try {
+    const sheetsRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=spreadsheetId,spreadsheetUrl,properties(title),sheets(properties(sheetId,title,index,gridProperties(rowCount,columnCount)))`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    const data = await sheetsRes.json().catch(() => ({}));
+    if (!sheetsRes.ok) {
+      return res.status(sheetsRes.status).json({
+        error: data?.error?.message || `Failed to load spreadsheet metadata (${sheetsRes.status}).`,
+      });
+    }
+    const tabs = Array.isArray(data?.sheets)
+      ? data.sheets.map((s: any) => ({
+          sheetId: s?.properties?.sheetId ?? 0,
+          title: s?.properties?.title || "Sheet",
+          index: s?.properties?.index,
+          rowCount: s?.properties?.gridProperties?.rowCount,
+          columnCount: s?.properties?.gridProperties?.columnCount,
+        }))
+      : [];
+    return res.json({
+      spreadsheetId: data?.spreadsheetId || req.params.spreadsheetId,
+      title: data?.properties?.title || "Untitled Spreadsheet",
+      spreadsheetUrl: data?.spreadsheetUrl,
+      sheets: tabs,
+    });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to load spreadsheet metadata." });
+  }
+});
+
+app.get("/api/sheets/spreadsheets/:spreadsheetId/values", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const spreadsheetId = encodeURIComponent(req.params.spreadsheetId);
+  const range = typeof req.query.range === "string" ? req.query.range.trim() : "";
+  if (!range) {
+    return res.status(400).json({ error: "Cell range is required." });
+  }
+  try {
+    const sheetsRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(
+        range
+      )}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    return forwardSheetsResponse(sheetsRes, res, "Failed to read spreadsheet values");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to read spreadsheet values." });
+  }
+});
+
+app.put("/api/sheets/spreadsheets/:spreadsheetId/values", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const spreadsheetId = encodeURIComponent(req.params.spreadsheetId);
+  const range = typeof req.body?.range === "string" ? req.body.range.trim() : "";
+  const values = Array.isArray(req.body?.values) ? req.body.values : null;
+  if (!range || !values) {
+    return res.status(400).json({ error: "Range and values matrix are required." });
+  }
+  try {
+    const sheetsRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(
+        range
+      )}?valueInputOption=USER_ENTERED`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ range, values }),
+      }
+    );
+    return forwardSheetsResponse(sheetsRes, res, "Failed to update spreadsheet cells");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to update spreadsheet cells." });
+  }
+});
+
+app.post("/api/sheets/spreadsheets/:spreadsheetId/append", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const spreadsheetId = encodeURIComponent(req.params.spreadsheetId);
+  const range = typeof req.body?.range === "string" ? req.body.range.trim() : "";
+  const values = Array.isArray(req.body?.values) ? req.body.values : null;
+  if (!range || !values) {
+    return res.status(400).json({ error: "Range and row values are required." });
+  }
+  try {
+    const sheetsRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(
+        range
+      )}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ values }),
+      }
+    );
+    return forwardSheetsResponse(sheetsRes, res, "Failed to append row to spreadsheet");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to append row." });
+  }
+});
+
+app.post("/api/sheets/spreadsheets/:spreadsheetId/clear", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Sheets authorization token is required." });
+  }
+  const spreadsheetId = encodeURIComponent(req.params.spreadsheetId);
+  const range = typeof req.body?.range === "string" ? req.body.range.trim() : "";
+  if (!range) {
+    return res.status(400).json({ error: "Range to clear is required." });
+  }
+  try {
+    const sheetsRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(
+        range
+      )}:clear`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({}),
+      }
+    );
+    return forwardSheetsResponse(sheetsRes, res, "Failed to clear spreadsheet range");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to clear spreadsheet range." });
+  }
+});
+
 // System Status API (simulated Jarvis diagnostics)
 app.get("/api/system-status", (req, res) => {
   res.json({
@@ -1196,6 +1433,7 @@ app.get("/api/system-status", (req, res) => {
       "GoogleTasksV1",
       "GoogleChatV1",
       "GoogleDriveV3",
+      "GoogleSheetsV4",
     ],
   });
 });

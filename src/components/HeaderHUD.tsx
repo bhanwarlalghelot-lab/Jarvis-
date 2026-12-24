@@ -15,6 +15,7 @@ import {
   CheckSquare,
   MessagesSquare,
   HardDrive,
+  Table,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 
@@ -27,6 +28,7 @@ interface HeaderHUDProps {
   onOpenTasks: () => void;
   onOpenChat: () => void;
   onOpenDrive: () => void;
+  onOpenSheets: () => void;
   isMeetConnected: boolean;
   isCloudSynced: boolean;
   cloudUserEmail?: string | null;
@@ -45,6 +47,7 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenTasks,
   onOpenChat,
   onOpenDrive,
+  onOpenSheets,
   isMeetConnected,
   isCloudSynced,
   cloudUserEmail,
@@ -280,6 +283,24 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
         >
           <HardDrive className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
           <span className="hidden md:inline">DRIVE</span>
+        </button>
+
+        {/* Google Sheets Matrix */}
+        <button
+          id="open-sheets-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenSheets();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all ${
+            isMeetConnected
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-cyan-400 text-cyan-400'
+          }`}
+          title={isMeetConnected ? 'Google Sheets Connected' : 'Connect Google Sheets'}
+        >
+          <Table className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+          <span className="hidden md:inline">SHEETS</span>
         </button>
 
         {/* Telemetry Diagnostics */}

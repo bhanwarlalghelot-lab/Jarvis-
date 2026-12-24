@@ -23,6 +23,7 @@ export interface CommandResult {
     | 'createTask'
     | 'openChat'
     | 'openDrive'
+    | 'openSheets'
     | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
@@ -532,6 +533,30 @@ export function processJarvisCommand(input: string): CommandResult {
       },
       triggerAppAction: 'openDrive',
       driveQuery: '',
+    };
+  }
+
+  // 6g. GOOGLE SHEETS ("Open Google Sheets", "Sheets kholo", "Spreadsheets dikhao")
+  if (
+    /^(open google sheets|google sheets|google sheets kholo|sheets kholo|open sheets|open spreadsheet|spreadsheets dikhao|show my spreadsheets|show sheets)$/i.test(
+      norm
+    ) ||
+    /^(गूगल शीट्स खोलो|शीट्स खोलो|स्प्रेडशीट दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|शीट्स|स्प्रेडशीट)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? 'सर, Google Sheets कमांड पैनल खोला जा रहा है।'
+        : 'Opening Google Sheets matrix panel, sir.',
+      commandAction: {
+        type: 'open_sheets',
+        label: 'OPEN GOOGLE SHEETS',
+        status: 'executed',
+        actionDetails: 'Opened Google Sheets matrix HUD.',
+      },
+      triggerAppAction: 'openSheets',
     };
   }
 

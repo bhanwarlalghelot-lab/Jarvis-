@@ -14,6 +14,7 @@ import { GoogleTasksPanel } from './components/GoogleTasksPanel';
 import { GoogleChatPanel } from './components/GoogleChatPanel';
 import { GoogleDrivePanel } from './components/GoogleDrivePanel';
 import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
+import { InstagramPanel } from './components/InstagramPanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
@@ -87,6 +88,8 @@ export default function App() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isDriveOpen, setIsDriveOpen] = useState(false);
   const [isSheetsOpen, setIsSheetsOpen] = useState(false);
+  const [isInstagramOpen, setIsInstagramOpen] = useState(false);
+  const [isInstagramConnected, setIsInstagramConnected] = useState(false);
   const [mapsInitialQuery, setMapsInitialQuery] = useState('');
   const [contactsInitialQuery, setContactsInitialQuery] = useState('');
   const [driveInitialQuery, setDriveInitialQuery] = useState('');
@@ -246,6 +249,20 @@ export default function App() {
     const handleQuotaExceeded = () => setMapsQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
+
+  // Check Instagram OAuth session status on mount
+  useEffect(() => {
+    fetch('/api/instagram/auth/status', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && typeof data.connected === 'boolean') {
+          setIsInstagramConnected(data.connected);
+        }
+      })
+      .catch(() => {
+        // Ignore transient status check failure on initial load
+      });
   }, []);
 
   // Initialize Google Meet Firebase Auth session listener
@@ -566,6 +583,8 @@ export default function App() {
         setIsDriveOpen(true);
       } else if (cmdResult.triggerAppAction === 'openSheets') {
         setIsSheetsOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openInstagram') {
+        setIsInstagramOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -833,7 +852,9 @@ export default function App() {
           setIsDriveOpen(true);
         }}
         onOpenSheets={() => setIsSheetsOpen(true)}
+        onOpenInstagram={() => setIsInstagramOpen(true)}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
+        isInstagramConnected={isInstagramConnected}
         isCloudSynced={Boolean(firebaseUser)}
         cloudUserEmail={firebaseUser?.email}
         onToggleCloudSync={handleToggleCloudSync}
@@ -1079,6 +1100,13 @@ export default function App() {
         onSignIn={handleMeetSignIn}
         onSignOut={handleMeetSignOut}
         onAuthExpired={handleMeetAuthExpired}
+      />
+
+      {/* Instagram Uplink Panel */}
+      <InstagramPanel
+        isOpen={isInstagramOpen}
+        onClose={() => setIsInstagramOpen(false)}
+        onConnectionChange={setIsInstagramConnected}
       />
     </div>
   );

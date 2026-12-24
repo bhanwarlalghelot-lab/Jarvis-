@@ -24,6 +24,7 @@ export interface CommandResult {
     | 'openChat'
     | 'openDrive'
     | 'openSheets'
+    | 'openInstagram'
     | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
@@ -557,6 +558,30 @@ export function processJarvisCommand(input: string): CommandResult {
         actionDetails: 'Opened Google Sheets matrix HUD.',
       },
       triggerAppAction: 'openSheets',
+    };
+  }
+
+  // 6h. INSTAGRAM ("Open Instagram", "Instagram kholo", "Show my Instagram")
+  if (
+    /^(open instagram|instagram|instagram kholo|insta kholo|open insta|instagram open karo|show my instagram|instagram dikhao|show instagram|launch instagram|my instagram feed|instagram feed dikhao)$/i.test(
+      norm
+    ) ||
+    /^(इंस्टाग्राम खोलो|इंस्टा खोलो|मेरा इंस्टाग्राम दिखाओ|इंस्टाग्राम दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|इंस्टा|इंस्टाग्राम)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? 'सर, Instagram पैनल खोला जा रहा है।'
+        : 'Opening your Instagram uplink panel, sir.',
+      commandAction: {
+        type: 'open_instagram',
+        label: 'OPEN INSTAGRAM',
+        status: 'executed',
+        actionDetails: 'Opened Instagram profile & media panel.',
+      },
+      triggerAppAction: 'openInstagram',
     };
   }
 

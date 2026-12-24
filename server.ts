@@ -1,15 +1,32 @@
+import crypto from "node:crypto";
 import express from "express";
+import cookieParser from "cookie-parser";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import {
+  SESSION_COOKIE_NAME,
+  STATE_COOKIE_NAME,
+  consumeOAuthState,
+  createOAuthState,
+  deleteSessionToken,
+  getRedirectUri,
+  getSessionToken,
+  isAllowedRequestOrigin,
+  renderOAuthCallbackHtml,
+  saveSessionToken,
+} from "./server/oauthHelpers.ts";
 
 dotenv.config();
 
 const app = express();
 const PORT = 3000;
 
+// Nginx terminates TLS and forwards X-Forwarded-Proto: https.
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "10mb" }));
+app.use(cookieParser());
 
 // Health Check API for production container ingress
 app.get("/api/health", (req, res) => {
@@ -1433,6 +1450,320 @@ app.post("/api/sheets/spreadsheets/:spreadsheetId/clear", async (req, res) => {
   }
 });
 
+// ==================== INSTAGRAM API WITH INSTAGRAM LOGIN (3P OAUTH) ====================
+const INSTAGRAM_AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize";
+const INSTAGRAM_TOKEN_URL = "https://api.instagram.com/oauth/access_token";
+const INSTAGRAM_EXCHANGE_TOKEN_URL = "https://graph.instagram.com/access_token";
+const INSTAGRAM_GRAPH_BASE = "https://graph.instagram.com/v21.0";
+const INSTAGRAM_SCOPE = "instagram_business_basic";
+
+const IG_SESSION_COOKIE_BASE = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "none" as const,
+  path: "/",
+};
+
+const IG_STATE_COOKIE_BASE = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "none" as const,
+  path: "/auth/callback",
+};
+
+function sanitizeExternalUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isInstagramConfigured(): boolean {
+  return Boolean(process.env["INSTAGRAM_CLIENT_ID"] && process.env["INSTAGRAM_CLIENT_SECRET"]);
+}
+
+function isExpiredInstagramTokenError(status: number, body: any): boolean {
+  if (status === 401) return true;
+  const code = body?.error?.code;
+  return code === 190 || code === 102;
+}
+
+// 1. Return Instagram authorization URL and set browser-bound CSRF state nonce cookie
+app.get("/api/instagram/auth/url", (_req, res) => {
+  const clientId = process.env["INSTAGRAM_CLIENT_ID"];
+  const clientSecret = process.env["INSTAGRAM_CLIENT_SECRET"];
+  if (!clientId || !clientSecret) {
+    res.status(400).json({
+      error: "INSTAGRAM_CLIENT_ID and INSTAGRAM_CLIENT_SECRET must be configured in Settings > Secrets.",
+      configured: false,
+    });
+    return;
+  }
+
+  const { state, nonce } = createOAuthState();
+  res.cookie(STATE_COOKIE_NAME, nonce, {
+    ...IG_STATE_COOKIE_BASE,
+    maxAge: 10 * 60 * 1000,
+  });
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: getRedirectUri("/auth/callback"),
+    response_type: "code",
+    scope: INSTAGRAM_SCOPE,
+    state,
+  });
+  res.json({ url: `${INSTAGRAM_AUTHORIZE_URL}?${params.toString()}` });
+});
+
+// 2. OAuth Callback handler (register BOTH with and without trailing slash)
+app.get(["/auth/callback", "/auth/callback/"], async (req, res) => {
+  const error = typeof req.query["error"] === "string" ? req.query["error"] : undefined;
+  const errorDescription =
+    typeof req.query["error_description"] === "string"
+      ? req.query["error_description"]
+      : undefined;
+  const code = typeof req.query["code"] === "string" ? req.query["code"] : undefined;
+  const state = typeof req.query["state"] === "string" ? req.query["state"] : undefined;
+  const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
+
+  res.clearCookie(STATE_COOKIE_NAME, IG_STATE_COOKIE_BASE);
+
+  if (error || !code || !consumeOAuthState(state, stateNonce)) {
+    res
+      .status(400)
+      .type("html")
+      .send(renderOAuthCallbackHtml(false, errorDescription || error || "Invalid OAuth state"));
+    return;
+  }
+
+  const clientId = process.env["INSTAGRAM_CLIENT_ID"] || "";
+  const clientSecret = process.env["INSTAGRAM_CLIENT_SECRET"] || "";
+  if (!clientId || !clientSecret) {
+    res
+      .status(500)
+      .type("html")
+      .send(renderOAuthCallbackHtml(false, "Instagram credentials are not configured on the server."));
+    return;
+  }
+
+  // Instagram may append "#_" to the authorization code in some redirect contexts
+  const cleanedCode = code.replace(/#_$/, "");
+
+  try {
+    const tokenResp = await fetch(INSTAGRAM_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: "authorization_code",
+        redirect_uri: getRedirectUri("/auth/callback"),
+        code: cleanedCode,
+      }),
+    });
+
+    const tokenData = (await tokenResp.json().catch(() => ({}))) as {
+      access_token?: string;
+      user_id?: string | number;
+      error_message?: string;
+      error?: string | { message?: string };
+    };
+
+    if (!tokenResp.ok || !tokenData.access_token) {
+      const upstreamMsg =
+        tokenData.error_message ||
+        (typeof tokenData.error === "string" ? tokenData.error : tokenData.error?.message) ||
+        "Token exchange failed";
+      throw new Error(upstreamMsg);
+    }
+
+    let finalToken = tokenData.access_token;
+    const igUserId = tokenData.user_id !== undefined ? String(tokenData.user_id) : undefined;
+
+    // Best-effort upgrade to a 60-day long-lived Instagram token
+    try {
+      const exchangeUrl = new URL(INSTAGRAM_EXCHANGE_TOKEN_URL);
+      exchangeUrl.searchParams.set("grant_type", "ig_exchange_token");
+      exchangeUrl.searchParams.set("client_secret", clientSecret);
+      exchangeUrl.searchParams.set("access_token", finalToken);
+
+      const longResp = await fetch(exchangeUrl.toString(), {
+        headers: { Accept: "application/json" },
+      });
+      if (longResp.ok) {
+        const longData = (await longResp.json().catch(() => ({}))) as {
+          access_token?: string;
+        };
+        if (longData.access_token) {
+          finalToken = longData.access_token;
+        }
+      }
+    } catch {
+      // Keep the valid short-lived token if long-lived exchange is unavailable
+    }
+
+    const sessionId = crypto.randomBytes(32).toString("hex");
+    saveSessionToken(sessionId, finalToken, igUserId);
+    res.cookie(SESSION_COOKIE_NAME, sessionId, {
+      ...IG_SESSION_COOKIE_BASE,
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    res.type("html").send(renderOAuthCallbackHtml(true));
+  } catch (err: any) {
+    console.error("Instagram OAuth callback error:", err?.message || "Unknown error");
+    // Avoid 502/503/504 so Nginx does not intercept with warmup.html
+    res
+      .status(500)
+      .type("html")
+      .send(renderOAuthCallbackHtml(false, "Unable to complete Instagram sign-in."));
+  }
+});
+
+// 3. Instagram connection status (never leaks tokens or secrets)
+app.get("/api/instagram/auth/status", (req, res) => {
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  res.json({
+    connected: Boolean(getSessionToken(sid)),
+    configured: isInstagramConfigured(),
+  });
+});
+
+// 4. Logout / disconnect (exact Origin CSRF guard for SameSite=None cookie mutations)
+app.post("/api/instagram/auth/logout", (req, res) => {
+  if (!isAllowedRequestOrigin(req.headers.origin)) {
+    res.status(403).json({ error: "Forbidden origin" });
+    return;
+  }
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  deleteSessionToken(sid);
+  res.clearCookie(SESSION_COOKIE_NAME, IG_SESSION_COOKIE_BASE);
+  res.json({ ok: true });
+});
+
+// 5. Server-side proxy for authenticated Instagram profile
+app.get("/api/instagram/me", async (req, res) => {
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = getSessionToken(sid);
+  if (!token) {
+    res.status(401).json({ error: "Not connected to Instagram." });
+    return;
+  }
+
+  try {
+    const profileUrl = new URL(`${INSTAGRAM_GRAPH_BASE}/me`);
+    profileUrl.searchParams.set("fields", "id,username,account_type,media_count,profile_picture_url");
+
+    const igRes = await fetch(profileUrl.toString(), {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+    });
+
+    const data = await igRes.json().catch(() => ({}));
+    if (!igRes.ok) {
+      if (isExpiredInstagramTokenError(igRes.status, data)) {
+        deleteSessionToken(sid);
+        res.clearCookie(SESSION_COOKIE_NAME, IG_SESSION_COOKIE_BASE);
+        res.status(401).json({ error: "Your Instagram session expired. Please reconnect." });
+        return;
+      }
+      const message =
+        typeof data?.error?.message === "string"
+          ? data.error.message
+          : "Failed to load Instagram profile.";
+      res.status(igRes.status >= 400 && igRes.status < 500 ? igRes.status : 500).json({ error: message });
+      return;
+    }
+
+    res.json({
+      id: typeof data.id === "string" ? data.id : String(data.id || ""),
+      username: typeof data.username === "string" ? data.username : "",
+      accountType: typeof data.account_type === "string" ? data.account_type : undefined,
+      mediaCount: typeof data.media_count === "number" ? data.media_count : undefined,
+      profilePictureUrl: sanitizeExternalUrl(data.profile_picture_url),
+    });
+  } catch (err: any) {
+    console.error("Instagram profile fetch error:", err?.message || "Unknown error");
+    res.status(500).json({ error: "Unable to reach Instagram API right now." });
+  }
+});
+
+// 6. Server-side proxy for authenticated Instagram recent media
+app.get("/api/instagram/media", async (req, res) => {
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = getSessionToken(sid);
+  if (!token) {
+    res.status(401).json({ error: "Not connected to Instagram." });
+    return;
+  }
+
+  const parsedLimit = Number(req.query["limit"]);
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.max(1, Math.min(24, Math.floor(parsedLimit)))
+    : 24;
+
+  try {
+    const mediaUrl = new URL(`${INSTAGRAM_GRAPH_BASE}/me/media`);
+    mediaUrl.searchParams.set(
+      "fields",
+      "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count"
+    );
+    mediaUrl.searchParams.set("limit", String(limit));
+
+    const igRes = await fetch(mediaUrl.toString(), {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json",
+      },
+    });
+
+    const data = await igRes.json().catch(() => ({}));
+    if (!igRes.ok) {
+      if (isExpiredInstagramTokenError(igRes.status, data)) {
+        deleteSessionToken(sid);
+        res.clearCookie(SESSION_COOKIE_NAME, IG_SESSION_COOKIE_BASE);
+        res.status(401).json({ error: "Your Instagram session expired. Please reconnect." });
+        return;
+      }
+      const message =
+        typeof data?.error?.message === "string"
+          ? data.error.message
+          : "Failed to load Instagram media.";
+      res.status(igRes.status >= 400 && igRes.status < 500 ? igRes.status : 500).json({ error: message });
+      return;
+    }
+
+    const rawItems = Array.isArray(data?.data) ? data.data : [];
+    const items = rawItems.map((item: any) => ({
+      id: typeof item?.id === "string" ? item.id : String(item?.id || ""),
+      caption: typeof item?.caption === "string" ? item.caption : undefined,
+      mediaType: typeof item?.media_type === "string" ? item.media_type : "IMAGE",
+      mediaUrl: sanitizeExternalUrl(item?.media_url),
+      thumbnailUrl: sanitizeExternalUrl(item?.thumbnail_url),
+      permalink: sanitizeExternalUrl(item?.permalink),
+      timestamp: typeof item?.timestamp === "string" ? item.timestamp : undefined,
+      likeCount: typeof item?.like_count === "number" ? item.like_count : undefined,
+      commentsCount: typeof item?.comments_count === "number" ? item.comments_count : undefined,
+    }));
+
+    res.json({ items });
+  } catch (err: any) {
+    console.error("Instagram media fetch error:", err?.message || "Unknown error");
+    res.status(500).json({ error: "Unable to reach Instagram API right now." });
+  }
+});
+
 // System Status API (simulated Jarvis diagnostics)
 app.get("/api/system-status", (req, res) => {
   res.json({
@@ -1453,6 +1784,7 @@ app.get("/api/system-status", (req, res) => {
       "GoogleChatV1",
       "GoogleDriveV3",
       "GoogleSheetsV4",
+      "InstagramGraphAPI",
     ],
   });
 });

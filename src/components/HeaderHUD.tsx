@@ -16,6 +16,7 @@ import {
   MessagesSquare,
   HardDrive,
   Table,
+  Instagram,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 
@@ -29,7 +30,9 @@ interface HeaderHUDProps {
   onOpenChat: () => void;
   onOpenDrive: () => void;
   onOpenSheets: () => void;
+  onOpenInstagram: () => void;
   isMeetConnected: boolean;
+  isInstagramConnected: boolean;
   isCloudSynced: boolean;
   cloudUserEmail?: string | null;
   onToggleCloudSync: () => void;
@@ -48,7 +51,9 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenChat,
   onOpenDrive,
   onOpenSheets,
+  onOpenInstagram,
   isMeetConnected,
+  isInstagramConnected,
   isCloudSynced,
   cloudUserEmail,
   onToggleCloudSync,
@@ -301,6 +306,27 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
         >
           <Table className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
           <span className="hidden md:inline">SHEETS</span>
+        </button>
+
+        {/* Instagram Uplink */}
+        <button
+          id="open-instagram-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenInstagram();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all ${
+            isInstagramConnected
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-rose-400/70 text-cyan-400 hover:text-rose-300'
+          }`}
+          title={isInstagramConnected ? 'Instagram Connected' : 'Connect Instagram'}
+        >
+          <Instagram className={`w-4 h-4 ${isInstagramConnected ? 'text-emerald-400' : 'text-rose-300'}`} />
+          <span className="hidden md:inline">IG</span>
+          {isInstagramConnected && (
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          )}
         </button>
 
         {/* Telemetry Diagnostics */}

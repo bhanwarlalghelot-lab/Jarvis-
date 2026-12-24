@@ -197,3 +197,22 @@ export interface GoogleSpreadsheetMeta {
   sheets: GoogleSheetTab[];
 }
 
+export interface InstagramProfile {
+  id: string;
+  username: string;
+  accountType?: string;
+  mediaCount?: number;
+  profilePictureUrl?: string;
+}
+
+export interface InstagramMediaItem {
+  id: string;
+  caption?: string;
+  mediaType: 'IMAGE' | 'VIDEO' | 'CAROUSEL_ALBUM' | string;
+  mediaUrl?: string;
+  thumbnailUrl?: string;
+  permalink?: string;
+  timestamp?: string;
+  likeCount?: number;
+  commentsCount?: number;
+}

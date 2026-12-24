@@ -531,6 +531,399 @@ app.get("/api/contacts", async (req, res) => {
   }
 });
 
+// Google Tasks API v1 Proxy Routes
+app.get("/api/tasks/lists", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Tasks authorization token is required." });
+  }
+  try {
+    const tasksRes = await fetch("https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=20", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await tasksRes.json().catch(() => ({}));
+    if (!tasksRes.ok) {
+      return res.status(tasksRes.status).json({
+        error: data?.error?.message || `Failed to load Google Task lists (${tasksRes.status}).`,
+      });
+    }
+    return res.json({ items: Array.isArray(data?.items) ? data.items : [] });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to reach Google Tasks API." });
+  }
+});
+
+app.post("/api/tasks/lists", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Tasks authorization token is required." });
+  }
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  if (!title) {
+    return res.status(400).json({ error: "Task list title is required." });
+  }
+  try {
+    const tasksRes = await fetch("https://tasks.googleapis.com/tasks/v1/users/@me/lists", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ title }),
+    });
+    const data = await tasksRes.json().catch(() => ({}));
+    if (!tasksRes.ok) {
+      return res.status(tasksRes.status).json({
+        error: data?.error?.message || `Failed to create task list (${tasksRes.status}).`,
+      });
+    }
+    return res.json(data);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to create task list." });
+  }
+});
+
+app.get("/api/tasks/lists/:listId/items", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Tasks authorization token is required." });
+  }
+  const listId = encodeURIComponent(req.params.listId);
+  try {
+    const tasksRes = await fetch(
+      `https://tasks.googleapis.com/tasks/v1/lists/${listId}/tasks?showCompleted=true&showHidden=true&maxResults=100`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    const data = await tasksRes.json().catch(() => ({}));
+    if (!tasksRes.ok) {
+      return res.status(tasksRes.status).json({
+        error: data?.error?.message || `Failed to load tasks (${tasksRes.status}).`,
+      });
+    }
+    return res.json({ items: Array.isArray(data?.items) ? data.items : [] });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to load tasks." });
+  }
+});
+
+app.post("/api/tasks/lists/:listId/items", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Tasks authorization token is required." });
+  }
+  const listId = encodeURIComponent(req.params.listId);
+  const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
+  if (!title) {
+    return res.status(400).json({ error: "Task title is required." });
+  }
+  const body: Record<string, string> = { title };
+  if (typeof req.body?.notes === "string" && req.body.notes.trim()) {
+    body.notes = req.body.notes.trim();
+  }
+  if (typeof req.body?.due === "string" && req.body.due.trim()) {
+    body.due = req.body.due.trim();
+  }
+  try {
+    const tasksRes = await fetch(`https://tasks.googleapis.com/tasks/v1/lists/${listId}/tasks`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const data = await tasksRes.json().catch(() => ({}));
+    if (!tasksRes.ok) {
+      return res.status(tasksRes.status).json({
+        error: data?.error?.message || `Failed to create task (${tasksRes.status}).`,
+      });
+    }
+    return res.json(data);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to create task." });
+  }
+});
+
+app.patch("/api/tasks/lists/:listId/items/:taskId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Tasks authorization token is required." });
+  }
+  const listId = encodeURIComponent(req.params.listId);
+  const taskId = encodeURIComponent(req.params.taskId);
+  const body: Record<string, unknown> = {};
+  if (typeof req.body?.title === "string") body.title = req.body.title.trim();
+  if (typeof req.body?.notes === "string") body.notes = req.body.notes;
+  if (req.body?.status === "needsAction" || req.body?.status === "completed") {
+    body.status = req.body.status;
+    if (req.body.status === "needsAction") {
+      body.completed = null;
+    }
+  }
+  if (typeof req.body?.due === "string") {
+    body.due = req.body.due || null;
+  }
+
+  try {
+    const tasksRes = await fetch(
+      `https://tasks.googleapis.com/tasks/v1/lists/${listId}/tasks/${taskId}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }
+    );
+    const data = await tasksRes.json().catch(() => ({}));
+    if (!tasksRes.ok) {
+      return res.status(tasksRes.status).json({
+        error: data?.error?.message || `Failed to update task (${tasksRes.status}).`,
+      });
+    }
+    return res.json(data);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to update task." });
+  }
+});
+
+app.delete("/api/tasks/lists/:listId/items/:taskId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Tasks authorization token is required." });
+  }
+  const listId = encodeURIComponent(req.params.listId);
+  const taskId = encodeURIComponent(req.params.taskId);
+  try {
+    const tasksRes = await fetch(
+      `https://tasks.googleapis.com/tasks/v1/lists/${listId}/tasks/${taskId}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!tasksRes.ok) {
+      const data = await tasksRes.json().catch(() => ({}));
+      return res.status(tasksRes.status).json({
+        error: data?.error?.message || `Failed to delete task (${tasksRes.status}).`,
+      });
+    }
+    return res.json({ deleted: true });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to delete task." });
+  }
+});
+
+// Google Chat API v1 Proxy Routes
+const forwardChatResponse = async (chatRes: Response, res: express.Response, fallbackMsg: string) => {
+  const text = await chatRes.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  if (!chatRes.ok) {
+    const message = data?.error?.message || `${fallbackMsg} (${chatRes.status}).`;
+    return res.status(chatRes.status).json({
+      error: message,
+      status: chatRes.status,
+      details: data?.error,
+    });
+  }
+  return res.json(data);
+};
+
+app.get("/api/gchat/spaces", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  try {
+    const chatRes = await fetch("https://chat.googleapis.com/v1/spaces?pageSize=50", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return forwardChatResponse(chatRes, res, "Failed to load Google Chat spaces");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to reach Google Chat API." });
+  }
+});
+
+app.post("/api/gchat/spaces", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
+  if (!displayName) {
+    return res.status(400).json({ error: "Space display name is required." });
+  }
+  const body: Record<string, unknown> = {
+    spaceType: "SPACE",
+    displayName,
+  };
+  if (typeof req.body?.description === "string" && req.body.description.trim()) {
+    body.spaceDetails = { description: req.body.description.trim() };
+  }
+  try {
+    const chatRes = await fetch("https://chat.googleapis.com/v1/spaces", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return forwardChatResponse(chatRes, res, "Failed to create Google Chat space");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to create Google Chat space." });
+  }
+});
+
+app.get("/api/gchat/spaces/:spaceId/messages", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  try {
+    const chatRes = await fetch(
+      `https://chat.googleapis.com/v1/spaces/${spaceId}/messages?pageSize=50&orderBy=${encodeURIComponent(
+        "createTime desc"
+      )}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    return forwardChatResponse(chatRes, res, "Failed to load Google Chat messages");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to load Google Chat messages." });
+  }
+});
+
+app.post("/api/gchat/spaces/:spaceId/messages", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text) {
+    return res.status(400).json({ error: "Message text is required." });
+  }
+  try {
+    const chatRes = await fetch(`https://chat.googleapis.com/v1/spaces/${spaceId}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ text }),
+    });
+    return forwardChatResponse(chatRes, res, "Failed to send Google Chat message");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to send Google Chat message." });
+  }
+});
+
+app.patch("/api/gchat/spaces/:spaceId/messages/:messageId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  const messageId = encodeURIComponent(req.params.messageId);
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text) {
+    return res.status(400).json({ error: "Updated message text is required." });
+  }
+  try {
+    const chatRes = await fetch(
+      `https://chat.googleapis.com/v1/spaces/${spaceId}/messages/${messageId}?updateMask=text`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text }),
+      }
+    );
+    return forwardChatResponse(chatRes, res, "Failed to update Google Chat message");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to update Google Chat message." });
+  }
+});
+
+app.delete("/api/gchat/spaces/:spaceId/messages/:messageId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  const messageId = encodeURIComponent(req.params.messageId);
+  try {
+    const chatRes = await fetch(
+      `https://chat.googleapis.com/v1/spaces/${spaceId}/messages/${messageId}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    return forwardChatResponse(chatRes, res, "Failed to delete Google Chat message");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to delete Google Chat message." });
+  }
+});
+
+app.post("/api/gchat/spaces/:spaceId/messages/:messageId/reactions", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  const messageId = encodeURIComponent(req.params.messageId);
+  const unicode = typeof req.body?.unicode === "string" ? req.body.unicode.trim() : "";
+  if (!unicode) {
+    return res.status(400).json({ error: "Emoji unicode is required." });
+  }
+  try {
+    const chatRes = await fetch(
+      `https://chat.googleapis.com/v1/spaces/${spaceId}/messages/${messageId}/reactions`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ emoji: { unicode } }),
+      }
+    );
+    return forwardChatResponse(chatRes, res, "Failed to add reaction");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to add reaction." });
+  }
+});
+
+app.get("/api/gchat/spaces/:spaceId/members", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Chat authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  try {
+    const chatRes = await fetch(`https://chat.googleapis.com/v1/spaces/${spaceId}/members?pageSize=50`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return forwardChatResponse(chatRes, res, "Failed to load space members");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to load space members." });
+  }
+});
+
 // System Status API (simulated Jarvis diagnostics)
 app.get("/api/system-status", (req, res) => {
   res.json({
@@ -547,6 +940,8 @@ app.get("/api/system-status", (req, res) => {
       "SearchGrounding",
       "GoogleMeetV2",
       "GooglePeopleV1",
+      "GoogleTasksV1",
+      "GoogleChatV1",
     ],
   });
 });

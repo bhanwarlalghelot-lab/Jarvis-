@@ -10,6 +10,8 @@ import { TelemetryDrawer } from './components/TelemetryDrawer';
 import { GoogleMeetPanel } from './components/GoogleMeetPanel';
 import { GoogleMapsPanel } from './components/GoogleMapsPanel';
 import { GoogleContactsPanel } from './components/GoogleContactsPanel';
+import { GoogleTasksPanel } from './components/GoogleTasksPanel';
+import { GoogleChatPanel } from './components/GoogleChatPanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
@@ -79,6 +81,8 @@ export default function App() {
   const [isMeetOpen, setIsMeetOpen] = useState(false);
   const [isMapsOpen, setIsMapsOpen] = useState(false);
   const [isContactsOpen, setIsContactsOpen] = useState(false);
+  const [isTasksOpen, setIsTasksOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
   const [mapsInitialQuery, setMapsInitialQuery] = useState('');
   const [contactsInitialQuery, setContactsInitialQuery] = useState('');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
@@ -415,6 +419,99 @@ export default function App() {
         return;
       }
 
+      // Handle Google Tasks creation command via authenticated API
+      if (cmdResult.triggerAppAction === 'createTask' && cmdResult.taskTitle) {
+        const activeToken = getAccessToken();
+        if (!activeToken) {
+          const authPromptMsg: Message = {
+            id: `jarvis-cmd-${Date.now()}`,
+            role: 'assistant',
+            content: 'Please sign in with Google in the Google Tasks panel so I can add that task for you, sir.',
+            timestamp: new Date().toISOString(),
+            commandAction: {
+              type: 'create_task',
+              label: 'GOOGLE SIGN-IN REQUIRED',
+              status: 'info',
+              actionDetails: 'Opened Google Tasks panel for authentication.',
+            },
+          };
+          setMessages((prev) => [...prev, userMessage, authPromptMsg]);
+          persistCloudMessage(userMessage);
+          persistCloudMessage(authPromptMsg);
+          setIsTasksOpen(true);
+          soundFX.play('receive');
+          if (settings.autoSpeak) {
+            setState('speaking');
+            voiceSynthesizer.speak(authPromptMsg.content, settings, () => setState('idle'));
+          }
+          return;
+        }
+
+        setMessages((prev) => [...prev, userMessage]);
+        persistCloudMessage(userMessage);
+        setState('processing');
+        try {
+          const res = await fetch('/api/tasks/lists/%40default/items', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${activeToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ title: cmdResult.taskTitle }),
+          });
+          if (res.status === 401) {
+            handleMeetAuthExpired();
+            setIsTasksOpen(true);
+            throw new Error('Your Google Tasks session expired. Please sign in again in the Google Tasks panel.');
+          }
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Failed to add task.');
+          }
+          const createdMsg: Message = {
+            id: `jarvis-task-${Date.now()}`,
+            role: 'assistant',
+            content: `Added **"${data.title}"** to your Google Tasks list, sir.`,
+            timestamp: new Date().toISOString(),
+            commandAction: {
+              type: 'create_task',
+              label: `TASK ADDED: ${String(data.title || cmdResult.taskTitle).slice(0, 24)}`,
+              status: 'executed',
+              actionDetails: 'Task created in Google Tasks.',
+            },
+          };
+          setMessages((prev) => [...prev, createdMsg]);
+          persistCloudMessage(createdMsg);
+          soundFX.play('receive');
+          if (settings.autoSpeak) {
+            setState('speaking');
+            voiceSynthesizer.speak(
+              `Added ${data.title} to your Google Tasks, sir.`,
+              settings,
+              () => {
+                setState('idle');
+                if (continuousMode) startListening();
+              }
+            );
+          } else {
+            setState('idle');
+          }
+        } catch (err: any) {
+          const errMsg = err?.message || 'Unable to add Google Task.';
+          const taskErrMsg: Message = {
+            id: `jarvis-task-err-${Date.now()}`,
+            role: 'assistant',
+            content: errMsg,
+            timestamp: new Date().toISOString(),
+          };
+          setMessages((prev) => [...prev, taskErrMsg]);
+          persistCloudMessage(taskErrMsg);
+          soundFX.play('error');
+          setState('idle');
+        }
+        return;
+      }
+
       // Execute any in-app trigger actions
       if (cmdResult.triggerAppAction === 'clearChat') {
         const resetMsg: Message = {
@@ -455,6 +552,10 @@ export default function App() {
       } else if (cmdResult.triggerAppAction === 'openContacts') {
         setContactsInitialQuery(cmdResult.contactQuery || '');
         setIsContactsOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openTasks') {
+        setIsTasksOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openChat') {
+        setIsChatOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -686,6 +787,8 @@ export default function App() {
           setContactsInitialQuery('');
           setIsContactsOpen(true);
         }}
+        onOpenTasks={() => setIsTasksOpen(true)}
+        onOpenChat={() => setIsChatOpen(true)}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
         isCloudSynced={Boolean(firebaseUser)}
         cloudUserEmail={firebaseUser?.email}
@@ -862,6 +965,36 @@ export default function App() {
         isOpen={isContactsOpen}
         onClose={() => setIsContactsOpen(false)}
         initialQuery={contactsInitialQuery}
+        user={meetUser}
+        token={meetToken}
+        isCheckingAuth={isCheckingAuth}
+        needsAuth={needsAuth}
+        isLoggingIn={isLoggingIn}
+        authNotice={authNotice}
+        onSignIn={handleMeetSignIn}
+        onSignOut={handleMeetSignOut}
+        onAuthExpired={handleMeetAuthExpired}
+      />
+
+      {/* Google Tasks Command Panel */}
+      <GoogleTasksPanel
+        isOpen={isTasksOpen}
+        onClose={() => setIsTasksOpen(false)}
+        user={meetUser}
+        token={meetToken}
+        isCheckingAuth={isCheckingAuth}
+        needsAuth={needsAuth}
+        isLoggingIn={isLoggingIn}
+        authNotice={authNotice}
+        onSignIn={handleMeetSignIn}
+        onSignOut={handleMeetSignOut}
+        onAuthExpired={handleMeetAuthExpired}
+      />
+
+      {/* Google Chat Command Panel */}
+      <GoogleChatPanel
+        isOpen={isChatOpen}
+        onClose={() => setIsChatOpen(false)}
         user={meetUser}
         token={meetToken}
         isCheckingAuth={isCheckingAuth}

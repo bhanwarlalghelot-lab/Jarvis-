@@ -12,6 +12,8 @@ import {
   Cloud,
   CloudOff,
   Users,
+  CheckSquare,
+  MessagesSquare,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 
@@ -21,6 +23,8 @@ interface HeaderHUDProps {
   onOpenMeet: () => void;
   onOpenMaps: () => void;
   onOpenContacts: () => void;
+  onOpenTasks: () => void;
+  onOpenChat: () => void;
   isMeetConnected: boolean;
   isCloudSynced: boolean;
   cloudUserEmail?: string | null;
@@ -36,6 +40,8 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenMeet,
   onOpenMaps,
   onOpenContacts,
+  onOpenTasks,
+  onOpenChat,
   isMeetConnected,
   isCloudSynced,
   cloudUserEmail,
@@ -217,6 +223,42 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
         >
           <Users className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
           <span className="hidden md:inline">CONTACTS</span>
+        </button>
+
+        {/* Google Tasks Command */}
+        <button
+          id="open-tasks-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenTasks();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all ${
+            isMeetConnected
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-cyan-400 text-cyan-400'
+          }`}
+          title={isMeetConnected ? 'Google Tasks Connected' : 'Connect Google Tasks'}
+        >
+          <CheckSquare className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+          <span className="hidden md:inline">TASKS</span>
+        </button>
+
+        {/* Google Chat Command */}
+        <button
+          id="open-chat-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenChat();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all ${
+            isMeetConnected
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-cyan-400 text-cyan-400'
+          }`}
+          title={isMeetConnected ? 'Google Chat Connected' : 'Connect Google Chat'}
+        >
+          <MessagesSquare className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+          <span className="hidden md:inline">CHAT</span>
         </button>
 
         {/* Telemetry Diagnostics */}

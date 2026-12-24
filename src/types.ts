@@ -93,3 +93,66 @@ export interface GoogleContact {
   organizations: Array<{ name?: string; title?: string }>;
 }
 
+export interface GoogleTaskList {
+  id: string;
+  title: string;
+  updated?: string;
+}
+
+export interface GoogleTask {
+  id: string;
+  title: string;
+  notes?: string;
+  status: 'needsAction' | 'completed';
+  due?: string;
+  completed?: string;
+  updated?: string;
+}
+
+export interface GoogleChatSpace {
+  name: string;
+  displayName?: string;
+  type?: string;
+  spaceType?: 'SPACE' | 'GROUP_CHAT' | 'DIRECT_MESSAGE' | string;
+  singleUserBotDm?: boolean;
+  threaded?: boolean;
+  spaceDetails?: {
+    description?: string;
+    guidelines?: string;
+  };
+  spaceUri?: string;
+}
+
+export interface GoogleChatMessage {
+  name: string;
+  sender?: {
+    name?: string;
+    displayName?: string;
+    type?: string;
+  };
+  createTime?: string;
+  lastUpdateTime?: string;
+  text?: string;
+  formattedText?: string;
+  thread?: {
+    name?: string;
+  };
+  emojiReactionSummaries?: Array<{
+    emoji?: {
+      unicode?: string;
+    };
+    reactionCount?: number;
+  }>;
+}
+
+export interface GoogleChatMember {
+  name: string;
+  state?: string;
+  role?: string;
+  member?: {
+    name?: string;
+    displayName?: string;
+    type?: string;
+  };
+}
+

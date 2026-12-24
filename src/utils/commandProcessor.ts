@@ -19,11 +19,15 @@ export interface CommandResult {
     | 'createMeet'
     | 'openMaps'
     | 'openContacts'
+    | 'openTasks'
+    | 'createTask'
+    | 'openChat'
     | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
   mapQuery?: string;
   contactQuery?: string;
+  taskTitle?: string;
 }
 
 // Normalize text for fuzzy intent detection
@@ -405,6 +409,78 @@ export function processJarvisCommand(input: string): CommandResult {
       },
       triggerAppAction: 'openContacts',
       contactQuery: '',
+    };
+  }
+
+  // 6d. GOOGLE TASKS ("Open Google Tasks", "Add task Buy milk", "Tasks kholo")
+  const createTaskMatch =
+    norm.match(/(?:add task|create task|new task|task add karo|naya task(?: banao)?|add to do|remind me to)\s+(.+)/i) ||
+    input.match(/(?:नया टास्क|टास्क जोड़ो)\s+(.+)/i);
+
+  if (createTaskMatch && createTaskMatch[1]) {
+    const taskTitle = createTaskMatch[1].trim();
+    const isHindi = /(karo|naya|banao|टास्क)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? `सर, Google Tasks में "${taskTitle}" जोड़ा जा रहा है।`
+        : `Adding "${taskTitle}" to Google Tasks, sir.`,
+      commandAction: {
+        type: 'create_task',
+        label: `TASK: "${taskTitle.slice(0, 24)}"`,
+        status: 'info',
+        actionDetails: `Creating task "${taskTitle}" in Google Tasks.`,
+      },
+      triggerAppAction: 'createTask',
+      taskTitle,
+    };
+  }
+
+  if (
+    /^(open tasks|open google tasks|tasks kholo|google tasks|google tasks kholo|show my tasks|show tasks|to do list kholo|mere tasks dikhao|tasks dikhao)$/i.test(
+      norm
+    ) ||
+    /^(टास्क खोलो|गूगल टास्क खोलो|मेरे टास्क दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|टास्क)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? 'सर, Google Tasks कमांड पैनल खोला जा रहा है।'
+        : 'Opening Google Tasks command panel, sir.',
+      commandAction: {
+        type: 'open_tasks',
+        label: 'OPEN GOOGLE TASKS',
+        status: 'executed',
+        actionDetails: 'Opened Google Tasks panel.',
+      },
+      triggerAppAction: 'openTasks',
+    };
+  }
+
+  // 6e. GOOGLE CHAT ("Open Google Chat", "Google Chat kholo", "Chat spaces dikhao")
+  if (
+    /^(open google chat|google chat|google chat kholo|gchat kholo|open chat spaces|chat spaces dikhao|show chat spaces|show my chat spaces)$/i.test(
+      norm
+    ) ||
+    /^(गूगल चैट खोलो|चैट स्पेस दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|गूगल चैट|चैट)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? 'सर, Google Chat कमांड पैनल खोला जा रहा है।'
+        : 'Opening Google Chat command panel, sir.',
+      commandAction: {
+        type: 'open_chat',
+        label: 'OPEN GOOGLE CHAT',
+        status: 'executed',
+        actionDetails: 'Opened Google Chat spaces & messaging panel.',
+      },
+      triggerAppAction: 'openChat',
     };
   }
 

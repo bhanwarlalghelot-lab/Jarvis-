@@ -7,13 +7,17 @@ import {
   Layers, 
   MessageSquare, 
   Radio, 
-  ShieldCheck 
+  Video,
+  MapPin,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 
 interface HeaderHUDProps {
   onOpenSettings: () => void;
   onOpenTelemetry: () => void;
+  onOpenMeet: () => void;
+  onOpenMaps: () => void;
+  isMeetConnected: boolean;
   onClearHistory: () => void;
   viewMode: 'split' | 'reactor' | 'chat';
   onChangeViewMode: (mode: 'split' | 'reactor' | 'chat') => void;
@@ -22,6 +26,9 @@ interface HeaderHUDProps {
 export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenSettings,
   onOpenTelemetry,
+  onOpenMeet,
+  onOpenMaps,
+  isMeetConnected,
   onClearHistory,
   viewMode,
   onChangeViewMode,
@@ -122,6 +129,41 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
 
       {/* Right Action buttons */}
       <div className="flex items-center gap-1.5">
+        {/* Google Maps HUD */}
+        <button
+          id="open-maps-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenMaps();
+          }}
+          className="p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border border-cyan-500/30 hover:border-cyan-400 text-cyan-400 text-xs font-tech flex items-center gap-1.5 transition-all"
+          title="Google Maps Satellite HUD"
+        >
+          <MapPin className="w-4 h-4 text-cyan-400" />
+          <span className="hidden md:inline">MAPS</span>
+        </button>
+
+        {/* Google Meet Command */}
+        <button
+          id="open-meet-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenMeet();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all relative ${
+            isMeetConnected
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-cyan-400 text-cyan-400'
+          }`}
+          title={isMeetConnected ? 'Google Meet Connected' : 'Connect Google Meet'}
+        >
+          <Video className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+          <span className="hidden md:inline">MEET</span>
+          {isMeetConnected && (
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          )}
+        </button>
+
         {/* Telemetry Diagnostics */}
         <button
           id="open-telemetry-btn"

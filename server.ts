@@ -268,6 +268,174 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
+// Google Meet API v2 Proxy Routes (Bearer token from client Firebase OAuth)
+const getBearerToken = (req: express.Request): string | null => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  return token || null;
+};
+
+const forwardMeetResponse = async (meetRes: Response, res: express.Response) => {
+  const text = await meetRes.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  if (!meetRes.ok) {
+    const message =
+      data?.error?.message ||
+      `Google Meet API request failed (${meetRes.status}).`;
+    return res.status(meetRes.status).json({ error: message, details: data?.error });
+  }
+  return res.json(data);
+};
+
+// Create a new Google Meet space
+app.post("/api/meet/spaces", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Meet authorization token is required." });
+  }
+  try {
+    const body: any = {};
+    if (req.body?.config && typeof req.body.config === "object") {
+      body.config = {};
+      if (req.body.config.accessType) body.config.accessType = req.body.config.accessType;
+      if (req.body.config.entryPointAccess) body.config.entryPointAccess = req.body.config.entryPointAccess;
+    }
+    const meetRes = await fetch("https://meet.googleapis.com/v2/spaces", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return forwardMeetResponse(meetRes, res);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to reach Google Meet API." });
+  }
+});
+
+// Get details of a Google Meet space by space ID or meeting code
+app.get("/api/meet/spaces/:spaceId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Meet authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  try {
+    const meetRes = await fetch(`https://meet.googleapis.com/v2/spaces/${spaceId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return forwardMeetResponse(meetRes, res);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to fetch Google Meet space." });
+  }
+});
+
+// Update Google Meet space settings (requires meetings.space.settings)
+app.patch("/api/meet/spaces/:spaceId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Meet authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  const updateFields: string[] = [];
+  const config: Record<string, string> = {};
+
+  if (req.body?.accessType) {
+    config.accessType = req.body.accessType;
+    updateFields.push("config.accessType");
+  }
+  if (req.body?.entryPointAccess) {
+    config.entryPointAccess = req.body.entryPointAccess;
+    updateFields.push("config.entryPointAccess");
+  }
+
+  if (updateFields.length === 0) {
+    return res.status(400).json({ error: "At least one setting (accessType or entryPointAccess) is required." });
+  }
+
+  try {
+    const meetRes = await fetch(
+      `https://meet.googleapis.com/v2/spaces/${spaceId}?updateMask=${encodeURIComponent(updateFields.join(","))}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ config }),
+      }
+    );
+    return forwardMeetResponse(meetRes, res);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to update Meet space settings." });
+  }
+});
+
+// End an active conference in a Google Meet space
+app.post("/api/meet/spaces/:spaceId/end", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Meet authorization token is required." });
+  }
+  const spaceId = encodeURIComponent(req.params.spaceId.replace(/^spaces\//, ""));
+  try {
+    const meetRes = await fetch(`https://meet.googleapis.com/v2/spaces/${spaceId}:endActiveConference`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    return forwardMeetResponse(meetRes, res);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to end active conference." });
+  }
+});
+
+// List conference records (requires meetings.space.readonly)
+app.get("/api/meet/conferences", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Meet authorization token is required." });
+  }
+  try {
+    const meetRes = await fetch("https://meet.googleapis.com/v2/conferenceRecords?pageSize=12", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return forwardMeetResponse(meetRes, res);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to list conference records." });
+  }
+});
+
+// List participants for a conference record
+app.get("/api/meet/conferences/:recordId/participants", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Meet authorization token is required." });
+  }
+  const recordId = encodeURIComponent(req.params.recordId.replace(/^conferenceRecords\//, ""));
+  try {
+    const meetRes = await fetch(
+      `https://meet.googleapis.com/v2/conferenceRecords/${recordId}/participants?pageSize=20`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    return forwardMeetResponse(meetRes, res);
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to fetch participants." });
+  }
+});
+
 // System Status API (simulated Jarvis diagnostics)
 app.get("/api/system-status", (req, res) => {
   res.json({
@@ -277,7 +445,7 @@ app.get("/api/system-status", (req, res) => {
     latency: `${Math.floor(22 + Math.random() * 15)}ms`,
     protocol: "MARK-VII SECURE",
     memoryIntegrity: "99.98%",
-    activeModules: ["VoiceSynthesizer", "AcousticAnalyzer", "QuantumCore", "SearchGrounding"],
+    activeModules: ["VoiceSynthesizer", "AcousticAnalyzer", "QuantumCore", "SearchGrounding", "GoogleMeetV2"],
   });
 });
 

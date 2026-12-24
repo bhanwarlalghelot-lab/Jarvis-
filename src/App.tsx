@@ -1,15 +1,25 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Message, VoiceSettings, AssistantState } from './types';
+import React, { useState, useEffect, useCallback } from 'react';
+import { User } from 'firebase/auth';
+import { Message, VoiceSettings, AssistantState, MeetSpace } from './types';
 import { ArcReactor } from './components/ArcReactor';
 import { ChatTimeline } from './components/ChatTimeline';
 import { ControlDock } from './components/ControlDock';
 import { HeaderHUD } from './components/HeaderHUD';
 import { SettingsModal } from './components/SettingsModal';
 import { TelemetryDrawer } from './components/TelemetryDrawer';
+import { GoogleMeetPanel } from './components/GoogleMeetPanel';
+import { GoogleMapsPanel } from './components/GoogleMapsPanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
-import { AlertCircle, Mic } from 'lucide-react';
+import {
+  initMeetAuth,
+  googleSignIn,
+  getAccessToken,
+  clearAccessToken,
+  logoutGoogleMeet,
+} from './utils/googleMeetAuth';
+import { AlertCircle } from 'lucide-react';
 
 const STORAGE_KEY_SETTINGS = 'jarvis_voice_settings_v1';
 const STORAGE_KEY_MESSAGES = 'jarvis_chat_history_v1';
@@ -57,6 +67,18 @@ export default function App() {
   const [viewMode, setViewMode] = useState<'split' | 'reactor' | 'chat'>('split');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
+  const [isMeetOpen, setIsMeetOpen] = useState(false);
+  const [isMapsOpen, setIsMapsOpen] = useState(false);
+  const [mapsInitialQuery, setMapsInitialQuery] = useState('');
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  const [meetUser, setMeetUser] = useState<User | null>(null);
+  const [meetToken, setMeetToken] = useState<string | null>(null);
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(true);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Save history to localStorage
@@ -92,6 +114,72 @@ export default function App() {
     }
   }, []);
 
+  // Google Maps Platform two-tier quota exceeded banner listener
+  useEffect(() => {
+    const handleQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
+
+  // Initialize Google Meet Firebase Auth session listener
+  useEffect(() => {
+    const unsubscribe = initMeetAuth(
+      (user, token) => {
+        setMeetUser(user);
+        setMeetToken(token);
+        setNeedsAuth(false);
+        setIsCheckingAuth(false);
+        setAuthNotice(null);
+      },
+      () => {
+        setMeetUser(null);
+        setMeetToken(null);
+        setNeedsAuth(true);
+        setIsCheckingAuth(false);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  const handleMeetSignIn = async () => {
+    setIsLoggingIn(true);
+    setAuthNotice(null);
+    try {
+      const res = await googleSignIn();
+      if (res) {
+        setMeetUser(res.user);
+        setMeetToken(res.accessToken);
+        setNeedsAuth(false);
+        soundFX.play('receive');
+      }
+    } catch (err: any) {
+      console.error('Google Meet sign-in error:', err);
+      setAuthNotice(err?.message || 'Google sign-in was cancelled or blocked. Please try again.');
+      soundFX.play('error');
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleMeetSignOut = async () => {
+    try {
+      await logoutGoogleMeet();
+      setMeetUser(null);
+      setMeetToken(null);
+      setNeedsAuth(true);
+      setAuthNotice(null);
+    } catch (err) {
+      console.error('Google Meet sign-out error:', err);
+    }
+  };
+
+  const handleMeetAuthExpired = useCallback(() => {
+    clearAccessToken();
+    setMeetToken(null);
+    setNeedsAuth(true);
+    setAuthNotice('Your Google Meet session expired. Please sign in again to continue.');
+  }, []);
+
   // Send message to Gemini server API or execute local browser commands
   const handleSendMessage = async (text: string, isVoice: boolean = false) => {
     if (!text.trim() || state === 'processing') return;
@@ -113,6 +201,99 @@ export default function App() {
     const cmdResult = processJarvisCommand(text.trim());
 
     if (cmdResult.isCommand && cmdResult.handledLocally) {
+      // Handle Google Meet Space creation command via authenticated API
+      if (cmdResult.triggerAppAction === 'createMeet') {
+        const activeToken = getAccessToken();
+        if (!activeToken) {
+          const authPromptMsg: Message = {
+            id: `jarvis-cmd-${Date.now()}`,
+            role: 'assistant',
+            content: 'Please sign in with Google in the Google Meet panel so I can create a Meet space for you, sir.',
+            timestamp: new Date().toISOString(),
+            commandAction: {
+              type: 'create_meet',
+              label: 'GOOGLE SIGN-IN REQUIRED',
+              status: 'info',
+              actionDetails: 'Opened Google Meet panel for authentication.',
+            },
+          };
+          setMessages((prev) => [...prev, userMessage, authPromptMsg]);
+          setIsMeetOpen(true);
+          soundFX.play('receive');
+          if (settings.autoSpeak) {
+            setState('speaking');
+            voiceSynthesizer.speak(authPromptMsg.content, settings, () => setState('idle'));
+          }
+          return;
+        }
+
+        setMessages((prev) => [...prev, userMessage]);
+        setState('processing');
+        try {
+          const res = await fetch('/api/meet/spaces', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${activeToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              config: { accessType: 'TRUSTED', entryPointAccess: 'ALL' },
+            }),
+          });
+          if (res.status === 401) {
+            handleMeetAuthExpired();
+            setIsMeetOpen(true);
+            throw new Error('Your Google Meet session expired. Please sign in again in the Google Meet panel.');
+          }
+          const data: MeetSpace & { error?: string } = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Failed to create Google Meet space.');
+          }
+          const createdMsg: Message = {
+            id: `jarvis-meet-${Date.now()}`,
+            role: 'assistant',
+            content: `Google Meet space initialized, sir. Meeting code: **${data.meetingCode}**.\n\nLink: ${data.meetingUri}`,
+            timestamp: new Date().toISOString(),
+            commandAction: {
+              type: 'create_meet',
+              label: `MEET: ${data.meetingCode}`,
+              status: 'executed',
+              url: data.meetingUri,
+              actionDetails: 'Google Meet space created and ready to join.',
+            },
+          };
+          setMessages((prev) => [...prev, createdMsg]);
+          soundFX.play('receive');
+          if (settings.autoSpeak) {
+            setState('speaking');
+            voiceSynthesizer.speak(
+              `Google Meet space ready, sir. Your meeting code is ${data.meetingCode}.`,
+              settings,
+              () => {
+                setState('idle');
+                if (continuousMode) startListening();
+              }
+            );
+          } else {
+            setState('idle');
+          }
+        } catch (err: any) {
+          const errMsg = err?.message || 'Unable to create Google Meet space.';
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `jarvis-meet-err-${Date.now()}`,
+              role: 'assistant',
+              content: errMsg,
+              timestamp: new Date().toISOString(),
+            },
+          ]);
+          soundFX.play('error');
+          setState('idle');
+        }
+        return;
+      }
+
       // Execute any in-app trigger actions
       if (cmdResult.triggerAppAction === 'clearChat') {
         const resetMsg: Message = {
@@ -138,6 +319,11 @@ export default function App() {
         setIsTelemetryOpen(true);
       } else if (cmdResult.triggerAppAction === 'openSettings') {
         setIsSettingsOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openMeet') {
+        setIsMeetOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openMaps') {
+        setMapsInitialQuery(cmdResult.mapQuery || '');
+        setIsMapsOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -327,6 +513,24 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-gray-950 text-cyan-50 font-sans relative overflow-hidden hud-grid">
+      {/* Google Maps Platform Demo Key Quota Banner */}
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Background Holographic Scanline & Radial glow */}
       <div className="absolute inset-0 bg-gradient-to-b from-cyan-950/20 via-transparent to-gray-950/90 pointer-events-none" />
       <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/5 rounded-full blur-3xl pointer-events-none" />
@@ -335,6 +539,12 @@ export default function App() {
       <HeaderHUD
         onOpenSettings={() => setIsSettingsOpen(true)}
         onOpenTelemetry={() => setIsTelemetryOpen(true)}
+        onOpenMeet={() => setIsMeetOpen(true)}
+        onOpenMaps={() => {
+          setMapsInitialQuery('');
+          setIsMapsOpen(true);
+        }}
+        isMeetConnected={!needsAuth && Boolean(meetToken)}
         onClearHistory={handleClearHistory}
         viewMode={viewMode}
         onChangeViewMode={setViewMode}
@@ -461,6 +671,46 @@ export default function App() {
         isOpen={isTelemetryOpen}
         onClose={() => setIsTelemetryOpen(false)}
         onRunDiagnosticCommand={(cmd) => handleSendMessage(cmd, false)}
+      />
+
+      {/* Google Meet Command Panel */}
+      <GoogleMeetPanel
+        isOpen={isMeetOpen}
+        onClose={() => setIsMeetOpen(false)}
+        user={meetUser}
+        token={meetToken}
+        isCheckingAuth={isCheckingAuth}
+        needsAuth={needsAuth}
+        isLoggingIn={isLoggingIn}
+        authNotice={authNotice}
+        onSignIn={handleMeetSignIn}
+        onSignOut={handleMeetSignOut}
+        onAuthExpired={handleMeetAuthExpired}
+        onSpaceCreated={(space) => {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `jarvis-meet-${Date.now()}`,
+              role: 'assistant',
+              content: `Google Meet space created: **${space.meetingCode}**.\n\nJoin link: ${space.meetingUri}`,
+              timestamp: new Date().toISOString(),
+              commandAction: {
+                type: 'create_meet',
+                label: `MEET: ${space.meetingCode}`,
+                status: 'executed',
+                url: space.meetingUri,
+                actionDetails: 'Google Meet space provisioned from Meet HUD.',
+              },
+            },
+          ]);
+        }}
+      />
+
+      {/* Google Maps Satellite HUD Panel */}
+      <GoogleMapsPanel
+        isOpen={isMapsOpen}
+        onClose={() => setIsMapsOpen(false)}
+        initialQuery={mapsInitialQuery}
       />
     </div>
   );

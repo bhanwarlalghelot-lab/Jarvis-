@@ -41,3 +41,44 @@ export interface SystemTelemetry {
 }
 
 export type AssistantState = 'idle' | 'listening' | 'processing' | 'speaking';
+
+export type MeetAccessType = 'ACCESS_TYPE_UNSPECIFIED' | 'OPEN' | 'TRUSTED' | 'RESTRICTED';
+export type MeetEntryPointAccess = 'ENTRY_POINT_ACCESS_UNSPECIFIED' | 'ALL' | 'CREATOR_APP_ONLY';
+
+export interface MeetSpace {
+  name: string;
+  meetingUri: string;
+  meetingCode: string;
+  config?: {
+    accessType?: MeetAccessType;
+    entryPointAccess?: MeetEntryPointAccess;
+  };
+  activeConference?: {
+    conferenceRecord?: string;
+  };
+}
+
+export interface MeetConferenceRecord {
+  name: string;
+  startTime?: string;
+  endTime?: string;
+  expireTime?: string;
+  space?: string;
+}
+
+export interface MeetParticipant {
+  name: string;
+  earliestStartTime?: string;
+  latestEndTime?: string;
+  signedinUser?: {
+    user?: string;
+    displayName?: string;
+  };
+  anonymousUser?: {
+    displayName?: string;
+  };
+  phoneUser?: {
+    displayName?: string;
+  };
+}
+

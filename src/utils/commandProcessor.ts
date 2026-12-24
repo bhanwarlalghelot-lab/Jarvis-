@@ -9,9 +9,19 @@ export interface CommandResult {
   handledLocally: boolean;
   replyText: string;
   commandAction?: CommandAction;
-  triggerAppAction?: 'clearChat' | 'openDiagnostics' | 'openSettings' | 'stopVoice' | 'toggleSearch' | 'none';
+  triggerAppAction?:
+    | 'clearChat'
+    | 'openDiagnostics'
+    | 'openSettings'
+    | 'stopVoice'
+    | 'toggleSearch'
+    | 'openMeet'
+    | 'createMeet'
+    | 'openMaps'
+    | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
+  mapQuery?: string;
 }
 
 // Normalize text for fuzzy intent detection
@@ -295,6 +305,57 @@ export function processJarvisCommand(input: string): CommandResult {
     };
   }
 
+  // 6b. GOOGLE MEET ("Create a Google Meet", "Open Google Meet", "Google Meet banao")
+  if (
+    /^(create google meet|create a google meet|create meet|new meeting|start a meet|start google meet|google meet banao|naya meet banao|naya google meet banao|meeting link banao|meet link banao)$/i.test(
+      norm
+    ) ||
+    /^(गूगल मीट बनाओ|नया मीट बनाओ|मीटिंग लिंक बनाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(banao|naya|बनाओ|नया)/i.test(norm);
+    const reply = isHindi
+      ? 'सर, नया Google Meet स्पेस तैयार किया जा रहा है।'
+      : 'Initializing a new Google Meet space for you, sir.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'create_meet',
+        label: 'CREATE GOOGLE MEET',
+        status: 'info',
+        actionDetails: 'Requesting Google Meet API to provision a meeting space.',
+      },
+      triggerAppAction: 'createMeet',
+    };
+  }
+
+  if (
+    /^(open google meet|google meet kholo|meet kholo|show my meetings|conference records dikhao|meetings dikhao|google meet open karo)$/i.test(
+      norm
+    ) ||
+    /^(गूगल मीट खोलो|मीट खोलो|मीटिंग दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|खोलो|दिखाओ)/i.test(norm);
+    const reply = isHindi
+      ? 'सर, Google Meet कमांड पैनल खोला जा रहा है।'
+      : 'Opening Google Meet command panel, sir.';
+
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: reply,
+      commandAction: {
+        type: 'open_meet',
+        label: 'OPEN GOOGLE MEET HUD',
+        status: 'executed',
+        actionDetails: 'Opened Google Meet panel.',
+      },
+      triggerAppAction: 'openMeet',
+    };
+  }
+
   // 7. GOOGLE MAPS / LOCATION / NAVIGATION ("Maps kholo", "Location dikhao")
   const mapsSearchMatch =
     norm.match(/(?:maps (?:par|pe|me) (?:dhoondo|dekho)|navigate to|directions to|rasta dikhao|route to)\s*(.+)/i) ||
@@ -302,21 +363,22 @@ export function processJarvisCommand(input: string): CommandResult {
 
   if (mapsSearchMatch && mapsSearchMatch[1]) {
     const place = mapsSearchMatch[1].trim();
-    const mapUrl = `https://www.google.com/maps/search/${encodeURIComponent(place)}`;
-    tryOpenUrl(mapUrl);
+    const isHindi = /(dhoondo|dekho|rasta|मैप्स|दिशा|रास्ता)/i.test(norm);
 
     return {
       isCommand: true,
       handledLocally: true,
-      replyText: `Opening Google Maps telemetry for "${place}", sir.`,
+      replyText: isHindi
+        ? `सर, "${place}" के लिए Google Maps HUD खोला जा रहा है।`
+        : `Opening Google Maps HUD for "${place}", sir.`,
       commandAction: {
         type: 'open_maps',
         label: `MAPS: "${place.slice(0, 25)}"`,
         status: 'executed',
-        url: mapUrl,
-        actionDetails: `Mapping route and location for "${place}"`,
+        actionDetails: `Opened interactive Google Maps HUD searching "${place}".`,
       },
-      triggerAppAction: 'none',
+      triggerAppAction: 'openMaps',
+      mapQuery: place,
     };
   }
 
@@ -326,24 +388,23 @@ export function processJarvisCommand(input: string): CommandResult {
     ) ||
     /^(मैप्स खोलो|गूगल मैप्स खोलो|लोकेशन दिखाओ|नक्शा खोलो)$/i.test(norm)
   ) {
-    const url = 'https://www.google.com/maps';
-    tryOpenUrl(url);
-
-    const isHindi = /(kholo|dikhao|खोलो)/i.test(norm);
-    const reply = isHindi ? 'सर, Google Maps उपग्रह नेविगेशन खोला जा रहा है।' : 'Initializing Google Maps satellite grid, sir.';
+    const isHindi = /(kholo|dikhao|खोलो|दिखाओ)/i.test(norm);
+    const reply = isHindi
+      ? 'सर, Google Maps उपग्रह नेविगेशन HUD खोला जा रहा है।'
+      : 'Initializing interactive Google Maps satellite HUD, sir.';
 
     return {
       isCommand: true,
       handledLocally: true,
       replyText: reply,
       commandAction: {
-        type: 'open_url',
-        label: 'OPEN GOOGLE MAPS',
+        type: 'open_maps',
+        label: 'OPEN GOOGLE MAPS HUD',
         status: 'executed',
-        url,
-        actionDetails: 'Navigated to google.com/maps',
+        actionDetails: 'Launched interactive Google Maps HUD.',
       },
-      triggerAppAction: 'none',
+      triggerAppAction: 'openMaps',
+      mapQuery: '',
     };
   }
 

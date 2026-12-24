@@ -34,12 +34,13 @@ interface ChatTimelineProps {
 
 const QUICK_COMMANDS = [
   { label: '🔍 Google Search', prompt: 'Google par search karo AI news' },
+  { label: '🎥 Create Meet', prompt: 'Create a Google Meet' },
+  { label: '🗺️ Open Maps', prompt: 'Open Google Maps' },
   { label: '▶️ YouTube Kholo', prompt: 'YouTube kholo' },
   { label: '🌤️ Weather Batao', prompt: 'Weather batao' },
   { label: '⏰ Time Batao', prompt: 'Time batao' },
   { label: '🌐 Google Kholo', prompt: 'Google kholo' },
   { label: '🔇 Stop Voice', prompt: 'Stop speaking' },
-  { label: '📱 Test Hardware Control', prompt: 'Bluetooth on karo' },
   { label: '⚡ Run Diagnostics', prompt: 'Run diagnostics' },
   { label: '🇮🇳 नमस्ते जार्विस', prompt: 'नमस्ते जार्विस, आप कैसे हैं?' },
 ];

@@ -237,6 +237,55 @@ export function processJarvisCommand(input: string): CommandResult {
     };
   }
 
+  // 5b. SPOTIFY ACTIONS (must run BEFORE generic YouTube "play ..." matcher!)
+  // Handles typos like "spfoty", "spotfy", "spotifi" and phrases like "open spfoty and play chill music"
+  const spotifyWord = '(?:spotify|spfoty|spotfy|spotifi|spoty|spoti)';
+  const spotifyPlayMatch =
+    norm.match(new RegExp(`^(?:open\\s+)?${spotifyWord}(?:\\s+(?:and|par|pe|per|me|mein))?\\s+(?:play|search(?:\\s+for)?|chalao|bajao|lagao|sunao)\\s+(.+)$`, 'i')) ||
+    norm.match(new RegExp(`^(?:play|search(?:\\s+for)?)\\s+(.+?)\\s+(?:on|in)\\s+${spotifyWord}$`, 'i')) ||
+    norm.match(new RegExp(`^${spotifyWord}\\s+(?:par|pe|per|me|mein)\\s+(.+?)\\s+(?:chalao|bajao|lagao|play\\s+karo|search\\s+karo)$`, 'i')) ||
+    input.match(/(?:स्पॉटिफाई|स्पॉटीफाई)\s*(?:पर|पे)\s*(.+?)\s*(?:चलाओ|बजाओ|सर्च करो)$/i);
+
+  if (spotifyPlayMatch && spotifyPlayMatch[1]) {
+    const query = spotifyPlayMatch[1].trim();
+    const spotifySearchUrl = `https://open.spotify.com/search/${encodeURIComponent(query)}`;
+    tryOpenUrl(spotifySearchUrl);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: `Chalo dost, Spotify par "${query}" khol diya hai! Enjoy karo.`,
+      commandAction: {
+        type: 'spotify_search',
+        label: `SPOTIFY: "${query.slice(0, 24)}${query.length > 24 ? '...' : ''}"`,
+        status: 'executed',
+        url: spotifySearchUrl,
+        actionDetails: `Spotify search opened for "${query}"`,
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
+  if (
+    new RegExp(`^(?:open|start|launch)?\\s*${spotifyWord}(?:\\s+(?:kholo|khiolo|khlo|khol|open\\s+karo|chalao))?$`, 'i').test(norm) ||
+    /^(स्पॉटिफाई खोलो|स्पॉटीफाई खोलो)$/i.test(norm)
+  ) {
+    const url = 'https://open.spotify.com';
+    tryOpenUrl(url);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: 'Spotify khol diya hai dost! Badhiya gaane suno.',
+      commandAction: {
+        type: 'open_url',
+        label: 'OPEN SPOTIFY',
+        status: 'executed',
+        url,
+        actionDetails: 'Opened open.spotify.com',
+      },
+      triggerAppAction: 'none',
+    };
+  }
+
   // 6. YOUTUBE ACTIONS ("YouTube kholo", "YouTube par search karo...", "YouTube par gaana chalao...")
   let youtubeQuery = '';
   
@@ -273,8 +322,8 @@ export function processJarvisCommand(input: string): CommandResult {
 
       const isHindi = /(karo|chalao|bajao|do|यूट्यूब|गाना)/i.test(norm);
       const reply = isHindi
-        ? `सर, YouTube पर "${query}" को खोजा जा रहा है।`
-        : `Streaming YouTube frequency for "${query}", sir.`;
+        ? `Chalo dost, YouTube par "${query}" chala raha hoon!`
+        : `Opening YouTube for "${query}" — enjoy, my friend!`;
 
       return {
         isCommand: true,
@@ -293,14 +342,14 @@ export function processJarvisCommand(input: string): CommandResult {
   }
 
   if (
-    /^(youtube kholo|open youtube|youtube open karo|youtube chalao|start youtube|launch youtube)$/i.test(norm) ||
+    /^(?:youtube|youtbe|utube) (?:kholo|khiolo|khlo|khol|open karo|chalao)|^(?:open|start|launch) (?:youtube|youtbe|utube)$/i.test(norm) ||
     /^(यूट्यूब खोलो|यूट्यूब ओपन करो|यूट्यूब चलाओ)$/i.test(norm)
   ) {
     const url = 'https://www.youtube.com';
     tryOpenUrl(url);
 
-    const isHindi = /(kholo|chalao|खोलो)/i.test(norm);
-    const reply = isHindi ? 'सर, YouTube स्ट्रीम प्रोटोकॉल खोला जा रहा है।' : 'Engaging YouTube datalink, sir.';
+    const isHindi = /(kholo|khiolo|khlo|khol|chalao|खोलो)/i.test(norm);
+    const reply = isHindi ? 'Chalo, YouTube khol diya hai!' : 'Opening YouTube for you, my friend!';
 
     return {
       isCommand: true,
@@ -610,13 +659,13 @@ export function processJarvisCommand(input: string): CommandResult {
   }
 
   if (
-    /^(open whatsapp|whatsapp|whatsapp kholo|whatsapp open karo|whatsapp chalao|open wa)$/i.test(norm) ||
+    /^(?:open|start|launch)?\s*(?:whatsapp|watsapp|whatapp|whtsapp|whastapp|wa)(?:\s+(?:kholo|khiolo|khlo|khol|open\s+karo|chalao))?$/i.test(norm) ||
     /^(वाट्सएप खोलो|व्हाट्सएप खोलो)$/i.test(norm)
   ) {
     return {
       isCommand: true,
       handledLocally: true,
-      replyText: 'WhatsApp quick panel khol diya hai! Number ya message daal kar seedhe WhatsApp khol sakte ho.',
+      replyText: 'WhatsApp quick panel khol diya hai dost! Number ya message daal kar seedhe WhatsApp khol sakte ho.',
       commandAction: {
         type: 'open_platforms',
         label: 'OPEN WHATSAPP HUB',
@@ -629,7 +678,7 @@ export function processJarvisCommand(input: string): CommandResult {
   }
 
   if (
-    /^(open facebook|facebook|fb kholo|facebook kholo|open fb|facebook open karo|facebook chalao)$/i.test(norm) ||
+    /^(?:open|start|launch)?\s*(?:facebook|facbook|fb)(?:\s+(?:kholo|khiolo|khlo|khol|open\s+karo|chalao))?$/i.test(norm) ||
     /^(फेसबुक खोलो|एफबी खोलो)$/i.test(norm)
   ) {
     const url = 'https://www.facebook.com';

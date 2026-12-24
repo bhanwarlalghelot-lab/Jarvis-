@@ -82,10 +82,10 @@ export const ChatTimeline: React.FC<ChatTimelineProps> = ({
             <ShieldCheck className="w-3.5 h-3.5" /> MARK-VII NEURAL CORE ONLINE
           </div>
           <h2 className="text-xl sm:text-2xl font-display font-bold text-white tracking-wide mb-2">
-            HOW MAY I ASSIST YOU TODAY, SIR?
+            KOI BHI SAWAL POOCHO, DOST!
           </h2>
           <p className="text-sm text-cyan-200/70 max-w-md mx-auto mb-6">
-            J.A.R.V.I.S. is primed for natural voice interaction, code synthesis, scientific analysis, and contextual intelligence.
+            Hindi, Hinglish ya English — kuch bhi pooch lo, main ek dost ki tarah aasani se samjhaunga.
           </p>
 
           {/* Quick command buttons */}

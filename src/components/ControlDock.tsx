@@ -88,74 +88,72 @@ export const ControlDock: React.FC<ControlDockProps> = ({
     <div id="jarvis-control-dock" className="border-t border-cyan-500/20 bg-gray-950/95 backdrop-blur-xl p-3 sm:p-4 pb-4 sm:pb-6 relative z-20">
       <div className="max-w-4xl mx-auto space-y-3">
         {/* Toggle options & Language strip */}
-        <div className="flex items-center justify-between text-xs px-1">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 w-full">
-            {/* Speech Recognition Language Quick Switch */}
-            <button
-              id="toggle-speech-language"
-              type="button"
-              onClick={cycleLanguage}
-              title="Click to switch speech recognition language for Hindi, Hinglish, or English"
-              className="px-2.5 py-1 rounded-full border border-cyan-500/40 bg-cyan-950/70 text-cyan-300 text-[11px] font-tech flex items-center gap-1.5 transition-all duration-200 hover:border-cyan-400 shrink-0"
-            >
-              <Languages className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{currentLangObj.flag} {currentLangObj.label}</span>
-            </button>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 px-0.5 text-xs">
+          {/* Speech Recognition Language Quick Switch */}
+          <button
+            id="toggle-speech-language"
+            type="button"
+            onClick={cycleLanguage}
+            title="Click to switch speech recognition language for Hindi, Hinglish, or English"
+            className="px-2 sm:px-2.5 py-1 rounded-full border border-cyan-500/40 bg-cyan-950/70 text-cyan-300 text-[10px] sm:text-[11px] font-tech flex items-center gap-1 transition-all duration-200 hover:border-cyan-400 shrink-0 whitespace-nowrap"
+          >
+            <Languages className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-cyan-400" />
+            <span>{currentLangObj.flag} {currentLangObj.label}</span>
+          </button>
 
-            {/* Auto Voice Output Toggle */}
-            <button
-              id="toggle-vocal-response"
-              type="button"
-              onClick={() => {
-                soundFX.play('click');
-                onToggleAutoSpeak();
-              }}
-              className={`px-2.5 py-1 rounded-full border text-[11px] font-tech flex items-center gap-1.5 transition-all duration-200 shrink-0 ${
-                autoSpeak
-                  ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 glow-cyan-sm'
-                  : 'bg-gray-900/60 border-gray-700 text-gray-400'
-              }`}
-            >
-              {autoSpeak ? <Volume2 className="w-3 h-3 text-cyan-400" /> : <VolumeX className="w-3 h-3" />}
-              <span>VOCAL: {autoSpeak ? 'ON' : 'MUTED'}</span>
-            </button>
+          {/* Auto Voice Output Toggle */}
+          <button
+            id="toggle-vocal-response"
+            type="button"
+            onClick={() => {
+              soundFX.play('click');
+              onToggleAutoSpeak();
+            }}
+            className={`px-2 sm:px-2.5 py-1 rounded-full border text-[10px] sm:text-[11px] font-tech flex items-center gap-1 transition-all duration-200 shrink-0 whitespace-nowrap ${
+              autoSpeak
+                ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 glow-cyan-sm'
+                : 'bg-gray-900/60 border-gray-700 text-gray-400'
+            }`}
+          >
+            {autoSpeak ? <Volume2 className="w-3 h-3 text-cyan-400" /> : <VolumeX className="w-3 h-3" />}
+            <span>VOCAL: {autoSpeak ? 'ON' : 'OFF'}</span>
+          </button>
 
-            {/* Web Search Grounding Toggle */}
-            <button
-              id="toggle-search-grounding"
-              type="button"
-              onClick={() => {
-                soundFX.play('click');
-                onToggleSearch();
-              }}
-              className={`px-2.5 py-1 rounded-full border text-[11px] font-tech flex items-center gap-1.5 transition-all duration-200 shrink-0 ${
-                enableSearch
-                  ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 glow-cyan-sm'
-                  : 'bg-gray-900/60 border-gray-700 text-gray-400'
-              }`}
-            >
-              <Globe className="w-3 h-3 text-cyan-400" />
-              <span>SEARCH: {enableSearch ? 'LIVE' : 'OFF'}</span>
-            </button>
+          {/* Web Search Grounding Toggle */}
+          <button
+            id="toggle-search-grounding"
+            type="button"
+            onClick={() => {
+              soundFX.play('click');
+              onToggleSearch();
+            }}
+            className={`px-2 sm:px-2.5 py-1 rounded-full border text-[10px] sm:text-[11px] font-tech flex items-center gap-1 transition-all duration-200 shrink-0 whitespace-nowrap ${
+              enableSearch
+                ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 glow-cyan-sm'
+                : 'bg-gray-900/60 border-gray-700 text-gray-400'
+            }`}
+          >
+            <Globe className="w-3 h-3 text-cyan-400" />
+            <span>SEARCH: {enableSearch ? 'LIVE' : 'OFF'}</span>
+          </button>
 
-            {/* Continuous / Hands-Free Voice Mode */}
-            <button
-              id="toggle-continuous-voice"
-              type="button"
-              onClick={() => {
-                soundFX.play('click');
-                onToggleContinuous();
-              }}
-              className={`px-2.5 py-1 rounded-full border text-[11px] font-tech flex items-center gap-1.5 transition-all duration-200 shrink-0 ${
-                continuousMode
-                  ? 'bg-emerald-950/80 border-emerald-400 text-emerald-300'
-                  : 'bg-gray-900/60 border-gray-700 text-gray-400'
-              }`}
-            >
-              <Radio className={`w-3 h-3 ${continuousMode ? 'text-emerald-400 animate-pulse' : ''}`} />
-              <span>AUTO-RETRY: {continuousMode ? 'CONTINUOUS' : 'PULSE'}</span>
-            </button>
-          </div>
+          {/* Continuous / Hands-Free Voice Mode */}
+          <button
+            id="toggle-continuous-voice"
+            type="button"
+            onClick={() => {
+              soundFX.play('click');
+              onToggleContinuous();
+            }}
+            className={`px-2 sm:px-2.5 py-1 rounded-full border text-[10px] sm:text-[11px] font-tech flex items-center gap-1 transition-all duration-200 shrink-0 whitespace-nowrap ${
+              continuousMode
+                ? 'bg-emerald-950/80 border-emerald-400 text-emerald-300'
+                : 'bg-gray-900/60 border-gray-700 text-gray-400'
+            }`}
+          >
+            <Radio className={`w-3 h-3 ${continuousMode ? 'text-emerald-400 animate-pulse' : ''}`} />
+            <span>AUTO: {continuousMode ? 'CONT.' : 'PULSE'}</span>
+          </button>
         </div>
 
         {/* Live Listening Banner / Waveform */}
@@ -237,8 +235,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
           </div>
 
           {/* Text Input Field */}
-          <form onSubmit={handleSend} className="flex-1 flex items-center gap-2">
-            <div className="relative flex-1">
+          <form onSubmit={handleSend} className="flex-1 min-w-0 flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
               <input
                 ref={inputRef}
                 id="chat-text-input"
@@ -247,13 +245,13 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 onChange={(e) => setInputText(e.target.value)}
                 placeholder={
                   state === 'listening'
-                    ? 'Listening... (Speak in Hindi, Hinglish, or English)'
+                    ? 'Listening… (Hindi / Hinglish / English)'
                     : state === 'speaking'
-                    ? 'J.A.R.V.I.S. is speaking...'
-                    : 'Ask J.A.R.V.I.S. or dictate in Hindi / English...'
+                    ? 'J.A.R.V.I.S. bol raha hai…'
+                    : 'Koi bhi sawal poocho (Hindi / English)…'
                 }
                 disabled={state === 'processing'}
-                className="w-full bg-gray-900/90 border border-cyan-500/30 focus:border-cyan-400 focus:glow-cyan-sm text-cyan-50 text-sm rounded-xl px-4 py-3 sm:py-3.5 outline-none transition-all placeholder:text-cyan-500/40"
+                className="w-full min-h-[48px] bg-gray-900/90 border border-cyan-500/30 focus:border-cyan-400 focus:glow-cyan-sm text-cyan-50 text-sm leading-normal rounded-xl px-3.5 py-2.5 outline-none transition-all placeholder:text-cyan-400/50"
               />
             </div>
 

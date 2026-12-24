@@ -93,7 +93,10 @@ export default defineConfig(() => {
             code.includes('wsTransport.connect(handlers)')
           ) {
             return {
-              code: code.replaceAll('async connect(handlers) {', 'async connect(_handlers) { return;'),
+              code: code
+                .replaceAll('async connect(handlers) {', 'async connect(_handlers) { return;')
+                .replaceAll('await wsTransport.disconnect();', 'return;')
+                .replaceAll('wsTransport.send(data);', 'return;'),
               map: null,
             };
           }

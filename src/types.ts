@@ -156,3 +156,21 @@ export interface GoogleChatMember {
   };
 }
 
+export interface GoogleDriveFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size?: string;
+  modifiedTime?: string;
+  createdTime?: string;
+  webViewLink?: string;
+  webContentLink?: string;
+  iconLink?: string;
+  starred?: boolean;
+  trashed?: boolean;
+  parents?: string[];
+  owners?: Array<{
+    displayName?: string;
+    emailAddress?: string;
+  }>;
+}

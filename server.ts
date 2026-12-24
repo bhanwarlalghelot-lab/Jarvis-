@@ -924,6 +924,259 @@ app.get("/api/gchat/spaces/:spaceId/members", async (req, res) => {
   }
 });
 
+// Google Drive API v3 Proxy Routes
+const escapeDriveQueryTerm = (value: string) => value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+const forwardDriveResponse = async (driveRes: Response, res: express.Response, fallbackMsg: string) => {
+  const text = await driveRes.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  if (!driveRes.ok) {
+    const message = data?.error?.message || `${fallbackMsg} (${driveRes.status}).`;
+    return res.status(driveRes.status).json({
+      error: message,
+      status: driveRes.status,
+      details: data?.error,
+    });
+  }
+  return res.json(data);
+};
+
+app.get("/api/drive/files", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Drive authorization token is required." });
+  }
+  const qText = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const folderId = typeof req.query.folderId === "string" ? req.query.folderId.trim() : "";
+  const filter = typeof req.query.filter === "string" ? req.query.filter.trim() : "all";
+  const pageToken = typeof req.query.pageToken === "string" ? req.query.pageToken.trim() : "";
+
+  const clauses: string[] = ["trashed = false"];
+  if (qText) {
+    clauses.push(`name contains '${escapeDriveQueryTerm(qText)}'`);
+  }
+  if (folderId) {
+    clauses.push(`'${escapeDriveQueryTerm(folderId)}' in parents`);
+  }
+  if (filter === "folders") {
+    clauses.push("mimeType = 'application/vnd.google-apps.folder'");
+  } else if (filter === "starred") {
+    clauses.push("starred = true");
+  }
+
+  const params = new URLSearchParams({
+    q: clauses.join(" and "),
+    pageSize: "40",
+    orderBy: "folder,modifiedTime desc",
+    fields:
+      "nextPageToken,files(id,name,mimeType,size,modifiedTime,createdTime,webViewLink,webContentLink,iconLink,starred,trashed,parents,owners(displayName,emailAddress))",
+  });
+  if (pageToken) {
+    params.set("pageToken", pageToken);
+  }
+
+  try {
+    const driveRes = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return forwardDriveResponse(driveRes, res, "Failed to load Google Drive files");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to reach Google Drive API." });
+  }
+});
+
+app.post("/api/drive/files", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Drive authorization token is required." });
+  }
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  const mimeType =
+    typeof req.body?.mimeType === "string" && req.body.mimeType.trim()
+      ? req.body.mimeType.trim()
+      : "text/plain";
+  const parentId = typeof req.body?.parentId === "string" ? req.body.parentId.trim() : "";
+  const content = typeof req.body?.content === "string" ? req.body.content : "";
+
+  if (!name) {
+    return res.status(400).json({ error: "File or folder name is required." });
+  }
+
+  const metadata: Record<string, unknown> = { name, mimeType };
+  if (parentId) {
+    metadata.parents = [parentId];
+  }
+
+  try {
+    if (mimeType === "application/vnd.google-apps.folder" || !content) {
+      const driveRes = await fetch(
+        "https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType,size,modifiedTime,createdTime,webViewLink,webContentLink,iconLink,starred,trashed,parents,owners(displayName,emailAddress)",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(metadata),
+        }
+      );
+      return forwardDriveResponse(driveRes, res, "Failed to create Google Drive item");
+    }
+
+    const boundary = `jarvis_drive_${Date.now()}`;
+    const multipartBody = [
+      `--${boundary}`,
+      "Content-Type: application/json; charset=UTF-8",
+      "",
+      JSON.stringify(metadata),
+      `--${boundary}`,
+      `Content-Type: ${mimeType}; charset=UTF-8`,
+      "",
+      content,
+      `--${boundary}--`,
+      "",
+    ].join("\r\n");
+
+    const driveRes = await fetch(
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,size,modifiedTime,createdTime,webViewLink,webContentLink,iconLink,starred,trashed,parents,owners(displayName,emailAddress)",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body: multipartBody,
+      }
+    );
+    return forwardDriveResponse(driveRes, res, "Failed to upload file to Google Drive");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to create Google Drive file." });
+  }
+});
+
+app.get("/api/drive/files/:fileId/content", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Drive authorization token is required." });
+  }
+  const fileId = encodeURIComponent(req.params.fileId);
+  const mimeType = typeof req.query.mimeType === "string" ? req.query.mimeType : "";
+
+  try {
+    let url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
+    let exportedMime = mimeType;
+    if (mimeType === "application/vnd.google-apps.document") {
+      url = `https://www.googleapis.com/drive/v3/files/${fileId}/export?mimeType=text%2Fplain`;
+      exportedMime = "text/plain";
+    } else if (mimeType === "application/vnd.google-apps.spreadsheet") {
+      url = `https://www.googleapis.com/drive/v3/files/${fileId}/export?mimeType=text%2Fcsv`;
+      exportedMime = "text/csv";
+    } else if (mimeType === "application/vnd.google-apps.presentation") {
+      url = `https://www.googleapis.com/drive/v3/files/${fileId}/export?mimeType=text%2Fplain`;
+      exportedMime = "text/plain";
+    }
+
+    const driveRes = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!driveRes.ok) {
+      return forwardDriveResponse(driveRes, res, "Failed to read file content");
+    }
+    const text = await driveRes.text();
+    return res.json({
+      content: text.slice(0, 200_000),
+      truncated: text.length > 200_000,
+      exportedMime,
+    });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to read Google Drive file." });
+  }
+});
+
+app.patch("/api/drive/files/:fileId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Drive authorization token is required." });
+  }
+  const fileId = encodeURIComponent(req.params.fileId);
+
+  try {
+    if (typeof req.body?.content === "string") {
+      const contentMime =
+        typeof req.body?.mimeType === "string" && req.body.mimeType.trim()
+          ? req.body.mimeType.trim()
+          : "text/plain";
+      const uploadRes = await fetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,name,mimeType,size,modifiedTime,createdTime,webViewLink,webContentLink,iconLink,starred,trashed,parents,owners(displayName,emailAddress)`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": `${contentMime}; charset=UTF-8`,
+          },
+          body: req.body.content,
+        }
+      );
+      return forwardDriveResponse(uploadRes, res, "Failed to update file content");
+    }
+
+    const body: Record<string, unknown> = {};
+    if (typeof req.body?.name === "string" && req.body.name.trim()) {
+      body.name = req.body.name.trim();
+    }
+    if (typeof req.body?.starred === "boolean") {
+      body.starred = req.body.starred;
+    }
+    if (typeof req.body?.trashed === "boolean") {
+      body.trashed = req.body.trashed;
+    }
+
+    if (Object.keys(body).length === 0) {
+      return res.status(400).json({ error: "No valid Drive update fields supplied." });
+    }
+
+    const driveRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${fileId}?fields=id,name,mimeType,size,modifiedTime,createdTime,webViewLink,webContentLink,iconLink,starred,trashed,parents,owners(displayName,emailAddress)`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }
+    );
+    return forwardDriveResponse(driveRes, res, "Failed to update Google Drive file");
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to update Google Drive file." });
+  }
+});
+
+app.delete("/api/drive/files/:fileId", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Drive authorization token is required." });
+  }
+  const fileId = encodeURIComponent(req.params.fileId);
+  try {
+    const driveRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!driveRes.ok) {
+      return forwardDriveResponse(driveRes, res, "Failed to delete Google Drive file");
+    }
+    return res.json({ deleted: true });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to delete Google Drive file." });
+  }
+});
+
 // System Status API (simulated Jarvis diagnostics)
 app.get("/api/system-status", (req, res) => {
   res.json({
@@ -942,6 +1195,7 @@ app.get("/api/system-status", (req, res) => {
       "GooglePeopleV1",
       "GoogleTasksV1",
       "GoogleChatV1",
+      "GoogleDriveV3",
     ],
   });
 });

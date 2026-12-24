@@ -12,6 +12,7 @@ import { GoogleMapsPanel } from './components/GoogleMapsPanel';
 import { GoogleContactsPanel } from './components/GoogleContactsPanel';
 import { GoogleTasksPanel } from './components/GoogleTasksPanel';
 import { GoogleChatPanel } from './components/GoogleChatPanel';
+import { GoogleDrivePanel } from './components/GoogleDrivePanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
@@ -83,8 +84,10 @@ export default function App() {
   const [isContactsOpen, setIsContactsOpen] = useState(false);
   const [isTasksOpen, setIsTasksOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isDriveOpen, setIsDriveOpen] = useState(false);
   const [mapsInitialQuery, setMapsInitialQuery] = useState('');
   const [contactsInitialQuery, setContactsInitialQuery] = useState('');
+  const [driveInitialQuery, setDriveInitialQuery] = useState('');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   const [meetUser, setMeetUser] = useState<User | null>(null);
@@ -556,6 +559,9 @@ export default function App() {
         setIsTasksOpen(true);
       } else if (cmdResult.triggerAppAction === 'openChat') {
         setIsChatOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openDrive') {
+        setDriveInitialQuery(cmdResult.driveQuery || '');
+        setIsDriveOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -789,6 +795,10 @@ export default function App() {
         }}
         onOpenTasks={() => setIsTasksOpen(true)}
         onOpenChat={() => setIsChatOpen(true)}
+        onOpenDrive={() => {
+          setDriveInitialQuery('');
+          setIsDriveOpen(true);
+        }}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
         isCloudSynced={Boolean(firebaseUser)}
         cloudUserEmail={firebaseUser?.email}
@@ -995,6 +1005,22 @@ export default function App() {
       <GoogleChatPanel
         isOpen={isChatOpen}
         onClose={() => setIsChatOpen(false)}
+        user={meetUser}
+        token={meetToken}
+        isCheckingAuth={isCheckingAuth}
+        needsAuth={needsAuth}
+        isLoggingIn={isLoggingIn}
+        authNotice={authNotice}
+        onSignIn={handleMeetSignIn}
+        onSignOut={handleMeetSignOut}
+        onAuthExpired={handleMeetAuthExpired}
+      />
+
+      {/* Google Drive Vault Panel */}
+      <GoogleDrivePanel
+        isOpen={isDriveOpen}
+        onClose={() => setIsDriveOpen(false)}
+        initialQuery={driveInitialQuery}
         user={meetUser}
         token={meetToken}
         isCheckingAuth={isCheckingAuth}

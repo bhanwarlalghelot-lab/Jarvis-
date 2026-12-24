@@ -22,12 +22,14 @@ export interface CommandResult {
     | 'openTasks'
     | 'createTask'
     | 'openChat'
+    | 'openDrive'
     | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
   mapQuery?: string;
   contactQuery?: string;
   taskTitle?: string;
+  driveQuery?: string;
 }
 
 // Normalize text for fuzzy intent detection
@@ -481,6 +483,55 @@ export function processJarvisCommand(input: string): CommandResult {
         actionDetails: 'Opened Google Chat spaces & messaging panel.',
       },
       triggerAppAction: 'openChat',
+    };
+  }
+
+  // 6f. GOOGLE DRIVE ("Open Google Drive", "Drive kholo", "Search Drive for...")
+  const driveSearchMatch =
+    norm.match(/(?:search drive(?: for)?|find in drive|drive (?:par|pe|me) (?:dhoondo|khojo|search karo))\s+(.+)/i) ||
+    input.match(/(?:ड्राइव पर खोजो|ड्राइव में ढूंढो)\s+(.+)/i);
+
+  if (driveSearchMatch && driveSearchMatch[1]) {
+    const query = driveSearchMatch[1].trim();
+    const isHindi = /(dhoondo|khojo|karo|ड्राइव)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? `सर, Google Drive में "${query}" खोजा जा रहा है।`
+        : `Searching Google Drive for "${query}", sir.`,
+      commandAction: {
+        type: 'open_drive',
+        label: `DRIVE: "${query.slice(0, 22)}"`,
+        status: 'executed',
+        actionDetails: `Opened Google Drive searching "${query}".`,
+      },
+      triggerAppAction: 'openDrive',
+      driveQuery: query,
+    };
+  }
+
+  if (
+    /^(open google drive|google drive|google drive kholo|drive kholo|open drive|show my drive files|drive files dikhao|show drive files)$/i.test(
+      norm
+    ) ||
+    /^(गूगल ड्राइव खोलो|ड्राइव खोलो|मेरी ड्राइव फाइल दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|ड्राइव)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? 'सर, Google Drive कमांड पैनल खोला जा रहा है।'
+        : 'Opening Google Drive vault panel, sir.',
+      commandAction: {
+        type: 'open_drive',
+        label: 'OPEN GOOGLE DRIVE',
+        status: 'executed',
+        actionDetails: 'Opened Google Drive vault HUD.',
+      },
+      triggerAppAction: 'openDrive',
+      driveQuery: '',
     };
   }
 

@@ -14,6 +14,7 @@ import {
   Users,
   CheckSquare,
   MessagesSquare,
+  HardDrive,
 } from 'lucide-react';
 import { soundFX } from '../utils/audioEffects';
 
@@ -25,6 +26,7 @@ interface HeaderHUDProps {
   onOpenContacts: () => void;
   onOpenTasks: () => void;
   onOpenChat: () => void;
+  onOpenDrive: () => void;
   isMeetConnected: boolean;
   isCloudSynced: boolean;
   cloudUserEmail?: string | null;
@@ -42,6 +44,7 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
   onOpenContacts,
   onOpenTasks,
   onOpenChat,
+  onOpenDrive,
   isMeetConnected,
   isCloudSynced,
   cloudUserEmail,
@@ -259,6 +262,24 @@ export const HeaderHUD: React.FC<HeaderHUDProps> = ({
         >
           <MessagesSquare className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
           <span className="hidden md:inline">CHAT</span>
+        </button>
+
+        {/* Google Drive Vault */}
+        <button
+          id="open-drive-btn"
+          onClick={() => {
+            soundFX.play('click');
+            onOpenDrive();
+          }}
+          className={`p-1.5 sm:px-2.5 sm:py-1 rounded-lg bg-gray-900/80 hover:bg-cyan-950 border text-xs font-tech flex items-center gap-1.5 transition-all ${
+            isMeetConnected
+              ? 'border-emerald-500/50 text-emerald-300'
+              : 'border-cyan-500/30 hover:border-cyan-400 text-cyan-400'
+          }`}
+          title={isMeetConnected ? 'Google Drive Connected' : 'Connect Google Drive'}
+        >
+          <HardDrive className={`w-4 h-4 ${isMeetConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+          <span className="hidden md:inline">DRIVE</span>
         </button>
 
         {/* Telemetry Diagnostics */}

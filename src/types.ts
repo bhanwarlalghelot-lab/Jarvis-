@@ -82,3 +82,14 @@ export interface MeetParticipant {
   };
 }
 
+export interface GoogleContact {
+  resourceName: string;
+  displayName: string;
+  givenName?: string;
+  familyName?: string;
+  photoUrl?: string;
+  emails: Array<{ value: string; type?: string }>;
+  phoneNumbers: Array<{ value: string; type?: string }>;
+  organizations: Array<{ name?: string; title?: string }>;
+}
+

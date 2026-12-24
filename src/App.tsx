@@ -9,6 +9,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { TelemetryDrawer } from './components/TelemetryDrawer';
 import { GoogleMeetPanel } from './components/GoogleMeetPanel';
 import { GoogleMapsPanel } from './components/GoogleMapsPanel';
+import { GoogleContactsPanel } from './components/GoogleContactsPanel';
 import { voiceSynthesizer, speechRecognizer } from './utils/speech';
 import { soundFX } from './utils/audioEffects';
 import { processJarvisCommand } from './utils/commandProcessor';
@@ -77,7 +78,9 @@ export default function App() {
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
   const [isMeetOpen, setIsMeetOpen] = useState(false);
   const [isMapsOpen, setIsMapsOpen] = useState(false);
+  const [isContactsOpen, setIsContactsOpen] = useState(false);
   const [mapsInitialQuery, setMapsInitialQuery] = useState('');
+  const [contactsInitialQuery, setContactsInitialQuery] = useState('');
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   const [meetUser, setMeetUser] = useState<User | null>(null);
@@ -449,6 +452,9 @@ export default function App() {
       } else if (cmdResult.triggerAppAction === 'openMaps') {
         setMapsInitialQuery(cmdResult.mapQuery || '');
         setIsMapsOpen(true);
+      } else if (cmdResult.triggerAppAction === 'openContacts') {
+        setContactsInitialQuery(cmdResult.contactQuery || '');
+        setIsContactsOpen(true);
       }
 
       soundFX.play(cmdResult.commandAction?.status === 'unsupported' ? 'error' : 'receive');
@@ -676,6 +682,10 @@ export default function App() {
           setMapsInitialQuery('');
           setIsMapsOpen(true);
         }}
+        onOpenContacts={() => {
+          setContactsInitialQuery('');
+          setIsContactsOpen(true);
+        }}
         isMeetConnected={!needsAuth && Boolean(meetToken)}
         isCloudSynced={Boolean(firebaseUser)}
         cloudUserEmail={firebaseUser?.email}
@@ -845,6 +855,22 @@ export default function App() {
         isOpen={isMapsOpen}
         onClose={() => setIsMapsOpen(false)}
         initialQuery={mapsInitialQuery}
+      />
+
+      {/* Google Contacts Directory Panel */}
+      <GoogleContactsPanel
+        isOpen={isContactsOpen}
+        onClose={() => setIsContactsOpen(false)}
+        initialQuery={contactsInitialQuery}
+        user={meetUser}
+        token={meetToken}
+        isCheckingAuth={isCheckingAuth}
+        needsAuth={needsAuth}
+        isLoggingIn={isLoggingIn}
+        authNotice={authNotice}
+        onSignIn={handleMeetSignIn}
+        onSignOut={handleMeetSignOut}
+        onAuthExpired={handleMeetAuthExpired}
       />
     </div>
   );

@@ -18,10 +18,12 @@ export interface CommandResult {
     | 'openMeet'
     | 'createMeet'
     | 'openMaps'
+    | 'openContacts'
     | 'none';
   forceSearchGrounding?: boolean;
   searchQuery?: string;
   mapQuery?: string;
+  contactQuery?: string;
 }
 
 // Normalize text for fuzzy intent detection
@@ -353,6 +355,56 @@ export function processJarvisCommand(input: string): CommandResult {
         actionDetails: 'Opened Google Meet panel.',
       },
       triggerAppAction: 'openMeet',
+    };
+  }
+
+  // 6c. GOOGLE CONTACTS ("Open Contacts", "Find contact Rahul", "Rahul ka number batao")
+  const contactSearchMatch =
+    norm.match(/(?:find contact|search contact(?:s)?(?: for)?|contact dhoondo|contact khojo|look up contact)\s+(.+)/i) ||
+    norm.match(/^(.+?)\s+(?:ka (?:phone |mobile )?number batao|ka contact batao|ka email batao)$/i) ||
+    input.match(/(?:कॉन्टैक्ट ढूंढो|कॉन्टैक्ट खोजो)\s+(.+)/i);
+
+  if (contactSearchMatch && contactSearchMatch[1]) {
+    const query = contactSearchMatch[1].trim();
+    const isHindi = /(dhoondo|khojo|batao|कॉन्टैक्ट)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? `सर, Google Contacts में "${query}" खोजा जा रहा है।`
+        : `Searching Google Contacts for "${query}", sir.`,
+      commandAction: {
+        type: 'open_contacts',
+        label: `CONTACTS: "${query.slice(0, 22)}"`,
+        status: 'executed',
+        actionDetails: `Opened Google Contacts directory searching "${query}".`,
+      },
+      triggerAppAction: 'openContacts',
+      contactQuery: query,
+    };
+  }
+
+  if (
+    /^(open contacts|contacts kholo|google contacts|open google contacts|show contacts|show my contacts|mere contacts dikhao|contacts dikhao)$/i.test(
+      norm
+    ) ||
+    /^(कॉन्टैक्ट्स खोलो|मेरे कॉन्टैक्ट्स दिखाओ|कॉन्टैक्ट दिखाओ)$/i.test(norm)
+  ) {
+    const isHindi = /(kholo|dikhao|कॉन्टैक्ट)/i.test(norm);
+    return {
+      isCommand: true,
+      handledLocally: true,
+      replyText: isHindi
+        ? 'सर, Google Contacts डायरेक्टरी खोली जा रही है।'
+        : 'Opening Google Contacts directory, sir.',
+      commandAction: {
+        type: 'open_contacts',
+        label: 'OPEN GOOGLE CONTACTS',
+        status: 'executed',
+        actionDetails: 'Opened Google Contacts directory HUD.',
+      },
+      triggerAppAction: 'openContacts',
+      contactQuery: '',
     };
   }
 

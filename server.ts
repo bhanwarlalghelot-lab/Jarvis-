@@ -436,6 +436,101 @@ app.get("/api/meet/conferences/:recordId/participants", async (req, res) => {
   }
 });
 
+// Google Contacts (People API v1) Proxy Routes
+const mapPersonToContact = (person: any) => {
+  const primaryName = Array.isArray(person?.names) && person.names.length > 0 ? person.names[0] : null;
+  const primaryPhoto =
+    Array.isArray(person?.photos) && person.photos.length > 0
+      ? person.photos.find((p: any) => !p.default) || person.photos[0]
+      : null;
+
+  const emails = Array.isArray(person?.emailAddresses)
+    ? person.emailAddresses
+        .filter((e: any) => typeof e?.value === "string" && e.value)
+        .map((e: any) => ({ value: e.value, type: e.formattedType || e.type }))
+    : [];
+
+  const phoneNumbers = Array.isArray(person?.phoneNumbers)
+    ? person.phoneNumbers
+        .filter((p: any) => typeof p?.value === "string" && p.value)
+        .map((p: any) => ({ value: p.value, type: p.formattedType || p.type }))
+    : [];
+
+  const organizations = Array.isArray(person?.organizations)
+    ? person.organizations.map((o: any) => ({ name: o.name, title: o.title }))
+    : [];
+
+  const fallbackLabel =
+    emails[0]?.value || phoneNumbers[0]?.value || person?.resourceName || "Unnamed Contact";
+
+  return {
+    resourceName: person?.resourceName || "",
+    displayName: primaryName?.displayName || fallbackLabel,
+    givenName: primaryName?.givenName,
+    familyName: primaryName?.familyName,
+    photoUrl: primaryPhoto?.url,
+    emails,
+    phoneNumbers,
+    organizations,
+  };
+};
+
+app.get("/api/contacts", async (req, res) => {
+  const token = getBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ error: "Google Contacts authorization token is required." });
+  }
+
+  const queryText = typeof req.query.q === "string" ? req.query.q.trim() : "";
+  const pageToken = typeof req.query.pageToken === "string" ? req.query.pageToken.trim() : "";
+  const fields = "names,emailAddresses,phoneNumbers,organizations,photos";
+
+  try {
+    if (queryText) {
+      const url = `https://people.googleapis.com/v1/people:searchContacts?query=${encodeURIComponent(
+        queryText
+      )}&readMask=${fields}&pageSize=30`;
+      const peopleRes = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await peopleRes.json().catch(() => ({}));
+      if (!peopleRes.ok) {
+        return res.status(peopleRes.status).json({
+          error: data?.error?.message || `Google Contacts search failed (${peopleRes.status}).`,
+        });
+      }
+      const contacts = Array.isArray(data?.results)
+        ? data.results.map((r: any) => mapPersonToContact(r.person)).filter((c: any) => c.resourceName)
+        : [];
+      return res.json({ contacts });
+    }
+
+    const url = `https://people.googleapis.com/v1/people/me/connections?personFields=${fields}&sortOrder=FIRST_NAME_ASCENDING&pageSize=50${
+      pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""
+    }`;
+    const peopleRes = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await peopleRes.json().catch(() => ({}));
+    if (!peopleRes.ok) {
+      return res.status(peopleRes.status).json({
+        error: data?.error?.message || `Failed to load Google Contacts (${peopleRes.status}).`,
+      });
+    }
+
+    const contacts = Array.isArray(data?.connections)
+      ? data.connections.map(mapPersonToContact)
+      : [];
+    return res.json({
+      contacts,
+      nextPageToken: data?.nextPageToken || undefined,
+      totalItems: data?.totalItems ?? contacts.length,
+    });
+  } catch (err: any) {
+    return res.status(502).json({ error: err?.message || "Failed to reach Google People API." });
+  }
+});
+
 // System Status API (simulated Jarvis diagnostics)
 app.get("/api/system-status", (req, res) => {
   res.json({
@@ -445,7 +540,14 @@ app.get("/api/system-status", (req, res) => {
     latency: `${Math.floor(22 + Math.random() * 15)}ms`,
     protocol: "MARK-VII SECURE",
     memoryIntegrity: "99.98%",
-    activeModules: ["VoiceSynthesizer", "AcousticAnalyzer", "QuantumCore", "SearchGrounding", "GoogleMeetV2"],
+    activeModules: [
+      "VoiceSynthesizer",
+      "AcousticAnalyzer",
+      "QuantumCore",
+      "SearchGrounding",
+      "GoogleMeetV2",
+      "GooglePeopleV1",
+    ],
   });
 });
 

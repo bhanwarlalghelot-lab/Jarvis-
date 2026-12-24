@@ -35,6 +35,7 @@ interface ChatTimelineProps {
 const QUICK_COMMANDS = [
   { label: '🔍 Google Search', prompt: 'Google par search karo AI news' },
   { label: '🎥 Create Meet', prompt: 'Create a Google Meet' },
+  { label: '📇 Contacts', prompt: 'Open Contacts' },
   { label: '🗺️ Open Maps', prompt: 'Open Google Maps' },
   { label: '▶️ YouTube Kholo', prompt: 'YouTube kholo' },
   { label: '🌤️ Weather Batao', prompt: 'Weather batao' },

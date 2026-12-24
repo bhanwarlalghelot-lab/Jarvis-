@@ -64,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const testVoice = () => {
     soundFX.play('click');
     voiceSynthesizer.speak(
-      "All systems operational, sir. Speech synthesizer calibrated to optimal frequencies.",
+      "Hey! Sab bilkul badhiya chal raha hai. Koi bhi sawal ho, bina jhijhak pooch lena, main aasani se samjha dunga!",
       settings
     );
   };

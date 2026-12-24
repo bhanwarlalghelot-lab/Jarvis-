@@ -67,7 +67,7 @@ export default function App() {
       {
         id: 'init-1',
         role: 'assistant',
-        content: "Good day, sir. J.A.R.V.I.S. Mark VII is fully online and standing by. How may I be of service?",
+        content: "Hey! Kaise ho? Main J.A.R.V.I.S. hoon — kuch bhi poocho, aasaan shabdon me ek dost ki tarah samjhaunga. Batao aaj kis baat pe help chahiye?",
         timestamp: new Date().toISOString(),
       },
     ];
@@ -830,7 +830,7 @@ export default function App() {
     const resetMsg: Message = {
       id: `init-${Date.now()}`,
       role: 'assistant',
-      content: "Memory cache purged. Protocols reset to default parameters, sir.",
+      content: "Chat bilkul saaf kar diya! Chalo fresh start karte hain — batao ab kya baat karni hai?",
       timestamp: new Date().toISOString(),
     };
     setMessages([resetMsg]);
